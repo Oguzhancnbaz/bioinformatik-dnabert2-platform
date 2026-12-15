@@ -1,0 +1,82 @@
+{
+  "task": "external_dnabert2_sample_data",
+  "saved_at": "2026-12-15T14:11:12",
+  "model_name": "zhihan1996/DNABERT-2-117M",
+  "device": "cuda",
+  "peak_vram_mb": 739.4,
+  "elapsed_sec": 11.68,
+  "lora_r": 8,
+  "lora_alpha": 16,
+  "lora_dropout": 0.05,
+  "target_modules": [
+    "Wqkv",
+    "dense"
+  ],
+  "trainable_params": 457732,
+  "total_params": 117526276,
+  "trainable_pct": 0.389,
+  "test_metrics": {
+    "n_samples": 15,
+    "loss": 0.6619,
+    "accuracy": 0.7333,
+    "macro_f1": 0.6591,
+    "mcc": 0.4804,
+    "roc_auc": 0.8519
+  },
+  "extra_metrics": {
+    "dev": {
+      "n_samples": 15,
+      "loss": 0.6373,
+      "accuracy": 0.8,
+      "macro_f1": 0.7619,
+      "mcc": 0.6124,
+      "roc_auc": 1.0
+    },
+    "unseen_test": {
+      "n_samples": 5,
+      "loss": 0.6589,
+      "accuracy": 0.6,
+      "macro_f1": 0.375,
+      "mcc": 0.0,
+      "roc_auc": 0.3333
+    }
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.7105,
+      "val_loss": 0.6765,
+      "val_accuracy": 0.6,
+      "val_macro_f1": 0.375,
+      "val_mcc": 0.0,
+      "val_roc_auc": 1.0
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.687,
+      "val_loss": 0.6758,
+      "val_accuracy": 0.6,
+      "val_macro_f1": 0.375,
+      "val_mcc": 0.0,
+      "val_roc_auc": 0.8333
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.6514,
+      "val_loss": 0.6373,
+      "val_accuracy": 0.8,
+      "val_macro_f1": 0.7619,
+      "val_mcc": 0.6124,
+      "val_roc_auc": 1.0
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.6443,
+      "val_loss": 0.6313,
+      "val_accuracy": 0.6,
+      "val_macro_f1": 0.375,
+      "val_mcc": 0.0,
+      "val_roc_auc": 1.0
+    }
+  ]
+}

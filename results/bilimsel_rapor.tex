@@ -1,0 +1,148 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage[margin=1.7cm]{geometry}
+\DeclareUnicodeCharacter{011F}{\u{g}}
+\DeclareUnicodeCharacter{011E}{\u{G}}
+\DeclareUnicodeCharacter{015F}{\c{s}}
+\DeclareUnicodeCharacter{015E}{\c{S}}
+\DeclareUnicodeCharacter{0131}{\i}
+\DeclareUnicodeCharacter{0130}{\.{I}}
+
+\title{\textbf{Çoklu Gen Biyofiziksel Analizi, Klinik Varyant Skorlaması ve DNABERT-2 Derin Genomik Çalışması}}
+\author{Birleşik Bioinformatik ve Derin Genomik Çalışma Hattı (v2.0)}
+\date{2026-12-15}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Bu rapor, NCBI RefSeq GenBank kayıtları üzerinde klasik BioPython biyofizik/hizalama analizlerini (5' UTR/CDS/3' UTR ekzon mimarisi, en yakın komşu erime sıcaklığı $T_m$, CpG O/E, RSCU kodon kullanımı, çiftli SNP/InDel ve Ti/Tv analizi) yerel \texttt{zhihan1996/DNABERT-2-117M} temel modeli (GPU: NVIDIA GeForce GTX 1650, PyTorch 1.13.1+cu117) ile bütünleştiren yeniden tasarlanmış bioinformatik çalışmanın nicel sonuçlarını özetler. Çalışma; sıfır-atış Maskeli Dil Modeli ($\Delta\mathrm{PLL}$) klinik varyant skorlaması, In-Silico Doygunluk Mutagenezi (ISM), 768-boyutlu embedding manifold analizi, çiftli evrimsel/bireysel hizalama ve PEFT LoRA ince ayar deneyini içermektedir.
+\end{abstract}
+
+\section{Gen Paneli ve Biyofiziksel Özet}
+\begin{table}[htbp]
+\centering
+\scriptsize
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{llrrrrrrrc}
+\hline
+\textbf{Gen} & \textbf{RefSeq} & \textbf{Uzunluk} & \textbf{CDS (aa)} & \textbf{Ekzon} & \textbf{GC\%} & \textbf{CDS GC} & \textbf{GC3\%} & \textbf{$T_m$ ($^\circ$C)} & \textbf{CpG O/E} \\
+\hline
+\textbf{TP53} & NM\_000546.6 & 2512 & 1182 (393 aa) & 11 & 53.4\% & 56.9\% & 62.6\% & 84.6 & 0.35 \\
+\textbf{CDKN1A} & NM\_000389.5 & 2117 & 495 (164 aa) & 3 & 57.3\% & 63.6\% & 68.9\% & 86.1 & 0.36 \\
+\textbf{HBB} & NM\_000518.5 & 628 & 444 (147 aa) & 3 & 51.3\% & 56.1\% & 66.0\% & 83.0 & 0.14 \\
+\textbf{HBD} & NM\_000519.4 & 620 & 444 (147 aa) & 3 & 50.6\% & 54.5\% & 64.0\% & 82.6 & 0.08 \\
+\textbf{HBA1} & NM\_000558.5 & 577 & 429 (142 aa) & 3 & 64.5\% & 64.8\% & 89.4\% & 88.9 & 0.69 \\
+\textbf{INS} & NM\_000207.3 & 465 & 333 (110 aa) & 3 & 63.9\% & 64.6\% & 80.0\% & 88.3 & 0.32 \\
+\hline
+\end{tabular}
+\caption{NCBI RefSeq GenBank gen paneli biyofizik ve transkript mimarisi özeti.}
+\end{table}
+\begin{itemize}
+  \item \textbf{GC ve Kodon Tercihi:} En yüksek GC oranı \textbf{HBA1} (\%64.47, GC3=\%89.4, $T_m$=88.9$^\circ$C), en düşük GC oranı \textbf{HBD} (\%50.65) genindedir; en yüksek CpG korunumu \textbf{HBA1} (CpG O/E=0.685) geninde ölçülmüştür.
+  \item \textbf{Transkript Mimarisi:} En uzun transkript \textbf{TP53} (2512 bp, 11 ekzon, 3' UTR=1188 bp) olup uzun 3' UTR bölgeleri transkripsiyon sonrası düzenlenme potansiyelini yansıtır.
+\end{itemize}
+
+\section{Klinik Varyant Sıfır-Atış Skorlaması (DNABERT-2 MLM) ve ISM}
+\begin{table}[htbp]
+\centering
+\scriptsize
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{llllrrrl}
+\hline
+\textbf{Varyant} & \textbf{Gen} & \textbf{HGVS} & \textbf{Kodon} & \textbf{$\Delta$PLL} & \textbf{$\Delta$PLL/bp} & \textbf{Yerel L2} & \textbf{BPE (Ref$\rightarrow$Mut)} \\
+\hline
+HbS (Orak Hücre, p.Glu7Val) & HBB & c.20A>T & GAG$\rightarrow$GTG & +2.724 & +0.0908 & 0.2759 & \texttt{CTCCTGA$\rightarrow$TGTG} \\
+HbC (p.Glu7Lys) & HBB & c.19G>A & GAG$\rightarrow$AAG & +1.060 & +0.0353 & 0.2531 & \texttt{CTCCTGA$\rightarrow$TAA} \\
+HbE (p.Glu27Lys) & HBB & c.79G>A & GAG$\rightarrow$AAG & -2.425 & -0.0808 & 0.1110 & \texttt{GTGA$\rightarrow$GTAA} \\
+Beta-Talasemi (p.Gln40*) & HBB & c.118C>T & CAG$\rightarrow$TAG & -0.761 & -0.0293 & 0.1640 & \texttt{CCCAGA$\rightarrow$CCTA} \\
+HBB Kontrol (p.Glu7=, Sessiz) & HBB & c.21G>A & GAG$\rightarrow$GAA & +0.372 & +0.0149 & 0.3048 & \texttt{GGAGAA$\rightarrow$TGAA} \\
+TP53 R175H (p.Arg175His) & TP53 & c.524G>A & CGC$\rightarrow$CAC & -1.155 & -0.0372 & 0.2375 & \texttt{CGCTG$\rightarrow$GGCA} \\
+TP53 R248W (p.Arg248Trp) & TP53 & c.742C>T & CGG$\rightarrow$TGG & +0.391 & +0.0157 & 0.2295 & \texttt{CC$\rightarrow$CTGGAGG} \\
+TP53 R273H (p.Arg273His) & TP53 & c.818G>A & CGT$\rightarrow$CAT & +0.865 & +0.0320 & 0.1643 & \texttt{CGTGTT$\rightarrow$CATGTT} \\
+TP53 R213* (p.Arg213*) & TP53 & c.637C>T & CGA$\rightarrow$TGA & +0.676 & +0.0218 & 0.1713 & \texttt{CGA$\rightarrow$TGACATA} \\
+TP53 Kontrol (p.Arg175=, Sessiz) & TP53 & c.525C>T & CGC$\rightarrow$CGT & -1.901 & -0.0613 & 0.1733 & \texttt{CGCTG$\rightarrow$CGTT} \\
+\hline
+\end{tabular}
+\caption{Patojenik sıcak nokta mutasyonları ve eşanlamlı kontroller için DNABERT-2 sıfır-atış MLM ve BPE skorları.}
+\end{table}
+\begin{itemize}
+    \item \textbf{Patojenik vs Kontrol:} Patojenik varyantlarda ortalama $\Delta\mathrm{PLL}=+0.172$ (L2=0.2008), eşanlamlı kontrollerde $\Delta\mathrm{PLL}=-0.764$ (L2=0.2391); en güçlü negatif olasılık cezası \textbf{HbE (p.Glu27Lys)} ($\Delta\mathrm{PLL}=-2.425$) varyantında ölçülmüştür.
+  \item \textbf{BPE Tokenizasyon Sınır Etkisi (Yöntemsel Bulgu):} 10 varyantın \textbf{8} tanesinde tek baz değişimi DNABERT-2 BPE token sınırlarını kaydırmıştır (HbS (\texttt{CTCCTGA}$\rightarrow$\texttt{TGTG}), HbC (\texttt{CTCCTGA}$\rightarrow$\texttt{TAA})). BPE sınırının korunduğu \textbf{HbE (p.Glu27Lys)} (\texttt{GTGA}$\rightarrow$\texttt{GTAA}) varyantında $\Delta\mathrm{PLL}=-2.425$ elde edilmiştir. Bu nedenle BPE tabanlı genomik dil modellerinde ham $\Delta\mathrm{PLL}$ skoru mutlaka $\Delta\mathrm{PLL}/\mathrm{bp}$, uzamsal L2 temsil sapması ve kodon etkisiyle birlikte yorumlanmalıdır.
+  \item \textbf{In-Silico Doygunluk Mutagenezi (ISM -- HBB N-Terminal (Kodon 1-15, HbS/HbC Sıcak Noktası)):} 135 tek-baz mutasyonu taranmış; eşanlamlı olmayan (missense/nonsense) mutasyonların ortalama L2 temsil sapması \textbf{0.2642}, eşanlamlı mutasyonlarınki \textbf{0.2310} bulunmuştur (iki taraflı Mann-Whitney $U=2273.0$, $p=0.0147$). Max-Pool L2 sapmasında NonSyn=0.9784 vs Syn=0.9045 ($p=0.0660$).
+  \item \textbf{Metodolojik Şeffaflık:} DNABERT-2 ham çok-türlü DNA dizileri üzerinde ön-eğitilmiştir; sıfır-atış $\Delta\mathrm{PLL}$ ve L2 sapmaları evrimsel dizi olağandışılığını yansıtır ve klinik karar için yapısal/fonksiyonel kanıtlarla birlikte değerlendirilmelidir.
+\end{itemize}
+
+\section{DNABERT-2 Temsil Uzayı, Sınıflandırma Probları ve PEFT LoRA}
+\begin{itemize}
+    \item \textbf{PCA Manifold ve Biyofizik İlişkisi:} 70 adet 192-bp pencere üzerinde açıklanan varyans \%22.8 (PC1) + \%8.2 (PC2) + \%4.2 (PC3) olup, PC1 yerel GC\% ile Pearson $r=+0.457$ ($p=7e-05$), PC2 yerel GC\% ile $r=+0.819$ ve CpG O/E ile Spearman $\rho=+0.264$ korelasyon göstermektedir.
+  \item \textbf{Dondurulmuş DNABERT-2 Lineer Prob (CDS vs UTR, 5-Kat CV):} Accuracy=0.957, Macro-F1=0.957, MCC=0.915, ROC-AUC=0.992 ($n=70$, CDS=36, UTR=34).
+  \item \textbf{Gen Ailesi Ayrımı Probu (4-Kat CV):} Accuracy=0.971, Macro-F1=0.936, MCC=0.941, ROC-AUC (OvR)=0.999.
+  \item \textbf{PEFT LoRA İnce Ayar ($r=8$, eğitilebilir=\%0.389, süre=39.94s, tepe VRAM=806 MB):} Test Accuracy=0.875, Macro-F1=0.875, MCC=0.753, ROC-AUC=0.972. Yerel \texttt{DNABERT\_2} \texttt{sample\_data} kıyaslaması: Test Acc=0.733, F1=0.659, MCC=0.480.
+  \item \textbf{Hiyerarşik CDS Kümeleme:} \texttt{HBA1 -> HBB -> HBD -> INS -> TP53 -> CDKN1A} (en yakın CDS çifti: \textbf{TP53--CDKN1A} cos=0.9681; en uzak: \textbf{TP53--HBA1} cos=0.7884).
+\end{itemize}
+
+\section{Çiftli Hizalama, Evrimsel Mesafe ve İki Birey Karşılaştırması}
+\begin{table}[htbp]
+\centering
+\scriptsize
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{llrrrrrrrc}
+\hline
+\textbf{Karşılaştırma} & \textbf{Dizi 1 vs Dizi 2} & \textbf{Uz.} & \textbf{Özdeşlik} & \textbf{SNP} & \textbf{InDel} & \textbf{Ti/Tv} & \textbf{JC} & \textbf{Mis/Syn} & \textbf{Cos} \\
+\hline
+\texttt{paralog\_HBB\_vs\_HBD} & HBB\_CDS vs HBD\_CDS & 445 & 93.03\% & 29 & 2 & 2.22 & 0.0685 & 11/18 & 0.9669 \\
+\texttt{superfamily\_HBB\_vs\_HBA1} & HBB\_CDS vs HBA1\_CDS & 465 & 62.15\% & 119 & 57 & 0.68 & 0.3694 & 90/19 & 0.8839 \\
+\texttt{clinical\_HBB\_WT\_vs\_HbS} & HBB\_Saglikli\_WT vs HBB\_OrakHucre\_HbS & 90 & 98.89\% & 1 & 0 & 0.00 & 0.0112 & 1/0 & 0.9844 \\
+\texttt{two\_humans\_comparison} & Kisi\_1\_Gen\_Bolgesi vs Kisi\_2\_Gen\_Bolgesi & 39 & 97.44\% & 1 & 0 & $\infty$ (Tv=0) & 0.0261 & 0/1 & 0.9716 \\
+\hline
+\end{tabular}
+\caption{BioPython PairwiseAligner evrimsel hizalama metrikleri ve DNABERT-2 semantik kosinüs benzerlikleri.}
+\end{table}
+\begin{itemize}
+\item \texttt{paralog\_HBB\_vs\_HBD}: 20/29 SNP DNABERT-2 MLM ile skorlandı (Ort $\Delta\mathrm{PLL}=-0.773$, Ort L2=0.2208).
+\item \texttt{clinical\_HBB\_WT\_vs\_HbS}: 1/1 SNP DNABERT-2 MLM ile skorlandı (Ort $\Delta\mathrm{PLL}=+0.986$, Ort L2=0.4783).
+\item \texttt{two\_humans\_comparison}: 1/1 SNP DNABERT-2 MLM ile skorlandı (Ort $\Delta\mathrm{PLL}=+0.001$, Ort L2=0.7039).
+\end{itemize}
+
+\clearpage
+\section{Görselleştirmeler}
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/01_gen_mimarisi_ve_biyofizik.png}
+  \caption{Çoklu Gen Mimarisi (5' UTR / CDS / 3' UTR), GC3 Kodon Tercihi ve Biyofiziksel Profil}
+\end{figure}
+\clearpage
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/02_dnabert2_embedding_manifoldu.png}
+  \caption{DNABERT-2 (117M) PCA Manifold Uzayı, Hiyerarşik Kümeleme ve Sınıflandırma Performansı}
+\end{figure}
+\clearpage
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/03_klinik_varyant_ve_ism_haritasi.png}
+  \caption{Klinik Varyant Sıfır-Atış MLM $\Delta$PLL Skorlaması ve HBB In-Silico Doygunluk Mutagenezi (ISM)}
+\end{figure}
+\clearpage
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/04_ikili_hizalama_ve_3d_sarmal.png}
+  \caption{3B Çift Sarmal Varyant Haritası ve Evrimsel Paralog / İki Birey Hizalama Karşılaştırması}
+\end{figure}
+\clearpage
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.98\textwidth]{figures/05_kodon_rscu_ve_lora_egitim.png}
+  \caption{Kodon Kullanım Eğilimi (RSCU) ve PEFT LoRA İnce Ayar Dinamikleri}
+\end{figure}
+\clearpage
+
+
+\end{document}

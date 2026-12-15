@@ -1,0 +1,2 @@
+﻿pos,pos_seq1_1based,b1,b2,sub_type,effect,delta_pll,delta_pll_per_bp,delta_center_ll,local_l2_shift,local_max_l2_shift,local_cosine_dist,ref_center_bpe,mut_center_bpe,bpe_boundary_shift
+18,18,C,T,Transisyon (Ti),"GGC->GGT (Gly, Sessiz)",0.0014,5e-05,-0.0312,0.7039,1.8134,0.028421,CC,TC,False

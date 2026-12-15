@@ -1,0 +1,7 @@
+﻿Gen,Erisim_Kodu,Aile,Kromozom,Kaynak,Transkript_bp,UTR5_bp,CDS_bp,UTR3_bp,Protein_aa,Ekzon_Sayisi,BPE_Token_Full,BPE_Token_CDS,Bp_Per_Token_Full,GC_Yuzde,CDS_GC_Yuzde,GC3_Yuzde,Tm_C,MW_kDa,CpG_OE,GC_Skew,Entropi_3mer,H_Bagi_Toplam
+TP53,NM_000546.6,p53 Yolağı (Tümör Baskılayıcı),17p13.1,genbank_cache,2512,142,1182,1188,393,11,496,240,5.06,53.38,56.85,62.6,84.57,1552.27,0.354,-0.0738,5.837,6365
+CDKN1A,NM_000389.5,p53 Yolağı (Tümör Baskılayıcı),6p21.2,genbank_cache,2117,90,495,1532,164,3,434,103,4.88,57.3,63.64,68.9,86.07,1308.27,0.357,-0.0404,5.787,5447
+HBB,NM_000518.5,Globin Ailesi (Beta-benzeri),11p15.4,genbank_cache,628,50,444,134,147,3,125,88,5.02,51.27,56.08,65.99,83.05,388.08,0.145,0.0248,5.696,1578
+HBD,NM_000519.4,Globin Ailesi (Beta-benzeri),11p15.4,genbank_cache,620,50,444,126,147,3,124,90,5.0,50.65,54.5,63.95,82.59,383.13,0.076,0.051,5.664,1554
+HBA1,NM_000558.5,Globin Ailesi (Alfa),16p13.3,genbank_cache,577,37,429,111,142,3,123,92,4.69,64.47,64.8,89.44,88.86,356.64,0.685,-0.1613,5.587,1526
+INS,NM_000207.3,Endokrin Hormon,11p15.5,genbank_cache,465,59,333,73,110,3,99,71,4.7,63.87,64.56,80.0,88.3,287.42,0.317,-0.0505,5.503,1227
