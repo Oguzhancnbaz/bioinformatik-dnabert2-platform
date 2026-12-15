@@ -1,0 +1,23 @@
+# Virtual environments & Python caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# LaTeX build intermediates
+results/*.aux
+results/*.log
+results/*.out
+results/*.toc
+
+# Duplicate pycache archive from legacy scripts
+legacy/results/pycache_archive/
+
+# OS & editor clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

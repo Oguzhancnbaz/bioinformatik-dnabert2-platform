@@ -1,0 +1,11 @@
+﻿ID,Gen,Varyant,HGVS,Kategori,Kodon_Degisimi,AA_Degisimi,Etki,Alt_Sinif,DNABERT2_Delta_PLL,DNABERT2_Delta_PLL_per_bp,DNABERT2_Delta_Center_LL,DNABERT2_Local_L2,DNABERT2_Local_Max_L2,DNABERT2_Local_CosDist,DNABERT2_Local_Max_CosDist,BPE_Ref_Tokens,BPE_Mut_Tokens,BPE_Ref,BPE_Mut,BPE_Sinir_Kaymasi
+HBB_HbS_E7V,HBB,"HbS (Orak Hücre, p.Glu7Val)",c.20A>T,Patojenik Missense,GAG->GTG,Glu->Val,Missense,Transversiyon (Tv),2.7236,0.09079,5.606,0.2759,1.0946,0.005372,0.005629,40,41,CTCCTGA,TGTG,True
+HBB_HbC_E7K,HBB,HbC (p.Glu7Lys),c.19G>A,Patojenik Missense,GAG->AAG,Glu->Lys,Missense,Transisyon (Ti),1.0604,0.03535,5.1549,0.2531,0.9204,0.005082,0.00394,39,40,CTCCTGA,TAA,True
+HBB_HbE_E27K,HBB,HbE (p.Glu27Lys),c.79G>A,Patojenik Missense,GAG->AAG,Glu->Lys,Missense,Transisyon (Ti),-2.4246,-0.08082,-1.6406,0.111,0.5603,0.000978,0.001369,52,52,GTGA,GTAA,False
+HBB_Q40Ter,HBB,Beta-Talasemi (p.Gln40*),c.118C>T,Patojenik Nonsense,CAG->TAG,Gln->Stop,Nonsense (Erken Stop),Transisyon (Ti),-0.7614,-0.02929,1.3713,0.164,0.7474,0.002222,0.002357,54,54,CCCAGA,CCTA,True
+HBB_E7_Silent,HBB,"HBB Kontrol (p.Glu7=, Sessiz)",c.21G>A,Eşanlamlı Kontrol,GAG->GAA,Glu->Glu,Synonymous (Sessiz),Transisyon (Ti),0.3719,0.01488,4.6109,0.3048,1.1912,0.007314,0.006506,40,41,GGAGAA,TGAA,True
+TP53_R175H,TP53,TP53 R175H (p.Arg175His),c.524G>A,Patojenik Missense,CGC->CAC,Arg->His,Missense,Transisyon (Ti),-1.1548,-0.03725,-0.5576,0.2375,1.2113,0.00364,0.006461,53,54,CGCTG,GGCA,True
+TP53_R248W,TP53,TP53 R248W (p.Arg248Trp),c.742C>T,Patojenik Missense,CGG->TGG,Arg->Trp,Missense,Transisyon (Ti),0.3911,0.01565,-5.571,0.2295,0.7435,0.003661,0.002358,52,51,CC,CTGGAGG,True
+TP53_R273H,TP53,TP53 R273H (p.Arg273His),c.818G>A,Patojenik Missense,CGT->CAT,Arg->His,Missense,Transisyon (Ti),0.8647,0.03203,0.3516,0.1643,0.4425,0.002071,0.000859,54,54,CGTGTT,CATGTT,False
+TP53_R213Ter,TP53,TP53 R213* (p.Arg213*),c.637C>T,Patojenik Nonsense,CGA->TGA,Arg->Stop,Nonsense (Erken Stop),Transisyon (Ti),0.6757,0.0218,-6.3683,0.1713,0.7235,0.002283,0.00233,52,51,CGA,TGACATA,True
+TP53_R175_Silent,TP53,"TP53 Kontrol (p.Arg175=, Sessiz)",c.525C>T,Eşanlamlı Kontrol,CGC->CGT,Arg->Arg,Synonymous (Sessiz),Transisyon (Ti),-1.9008,-0.06132,-0.9662,0.1733,0.885,0.002008,0.003364,54,54,CGCTG,CGTT,True

@@ -1,0 +1,5 @@
+﻿Karsilastirma,Dizi_1,Dizi_2,Hizalama_Uzunlugu,Ozdeslik_Yuzde,SNP,InDel,Ti_Tv_Orani,Jukes_Cantor,Missense,Synonymous,Nonsense,Frameshift,DNABERT2_CosSim,DNABERT2_MaxPool_CosSim,SNP_MLM_Skorlanan,SNP_MLM_Ort_Delta_PLL
+paralog_HBB_vs_HBD,HBB_CDS,HBD_CDS,445,93.03,29,2,2.222,0.0685,11,18,0,2,0.966942,0.981089,20,-0.7735
+superfamily_HBB_vs_HBA1,HBB_CDS,HBA1_CDS,465,62.15,119,57,0.676,0.3694,90,19,0,22,0.883944,0.970816,0,
+clinical_HBB_WT_vs_HbS,HBB_Saglikli_WT,HBB_OrakHucre_HbS,90,98.89,1,0,0.0,0.0112,1,0,0,0,0.984374,0.988275,1,0.9863
+two_humans_comparison,Kisi_1_Gen_Bolgesi,Kisi_2_Gen_Bolgesi,39,97.44,1,0,,0.0261,0,1,0,0,0.971587,0.972534,1,0.0014

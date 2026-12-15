@@ -1,0 +1,201 @@
+{
+  "study_title": "Çoklu Gen Biyofiziksel Analizi, Klinik Varyant Skorlaması ve DNABERT-2 Derin Genomik Çalışması",
+  "study_subtitle": "BioPython RefSeq/GenBank + DNABERT-2-117M (CUDA / MLM / PEFT LoRA) + İnteraktif 3B Genomik Çalışma Ortamı",
+  "genes": [
+    {
+      "symbol": "TP53",
+      "accession": "NM_000546.6",
+      "family": "p53 Yolağı (Tümör Baskılayıcı)",
+      "chromosome": "17p13.1",
+      "role": "DNA bağlayıcı transkripsiyon faktörü, hücre döngüsü ve apoptoz koruyucusu",
+      "color": "#38BDF8"
+    },
+    {
+      "symbol": "CDKN1A",
+      "accession": "NM_000389.5",
+      "family": "p53 Yolağı (Tümör Baskılayıcı)",
+      "chromosome": "6p21.2",
+      "role": "p21/WAF1 — TP53'ün doğrudan hedefi olan CDK inhibitörü (uzun düzenleyici 3' UTR)",
+      "color": "#818CF8"
+    },
+    {
+      "symbol": "HBB",
+      "accession": "NM_000518.5",
+      "family": "Globin Ailesi (Beta-benzeri)",
+      "chromosome": "11p15.4",
+      "role": "Beta-globin alt birimi — orak hücre anemisi (HbS) ve beta-talasemi lokusu",
+      "color": "#A78BFA"
+    },
+    {
+      "symbol": "HBD",
+      "accession": "NM_000519.4",
+      "family": "Globin Ailesi (Beta-benzeri)",
+      "chromosome": "11p15.4",
+      "role": "Delta-globin — HBB'nin aynı lokustaki yakın evrimsel paralogu (~%93 özdeşlik)",
+      "color": "#F472B6"
+    },
+    {
+      "symbol": "HBA1",
+      "accession": "NM_000558.5",
+      "family": "Globin Ailesi (Alfa)",
+      "chromosome": "16p13.3",
+      "role": "Alfa-globin — farklı kromozomdaki uzak globin süper-ailesi paralogu",
+      "color": "#34D399"
+    },
+    {
+      "symbol": "INS",
+      "accession": "NM_000207.3",
+      "family": "Endokrin Hormon",
+      "chromosome": "11p15.5",
+      "role": "Preproinsülin — HBB ile aynı kromozom kolunda ancak çok yüksek GC oranlı ilgisiz gen",
+      "color": "#FBBF24"
+    }
+  ],
+  "clinical_variants": [
+    {
+      "id": "HBB_HbS_E7V",
+      "gene": "HBB",
+      "label": "HbS (Orak Hücre, p.Glu7Val)",
+      "hgvs_c": "c.20A>T",
+      "cds_pos_1based": 20,
+      "ref": "A",
+      "alt": "T",
+      "category": "Patojenik Missense",
+      "clinical_note": "GAG->GTG (Glu7Val, olgun zincirde Glu6Val); hidrofobik valin nedeniyle deoksi-HbS polimerizasyonu."
+    },
+    {
+      "id": "HBB_HbC_E7K",
+      "gene": "HBB",
+      "label": "HbC (p.Glu7Lys)",
+      "hgvs_c": "c.19G>A",
+      "cds_pos_1based": 19,
+      "ref": "G",
+      "alt": "A",
+      "category": "Patojenik Missense",
+      "clinical_note": "GAG->AAG (Glu7Lys); yük değişimi (negatiften pozitife) ile hemoglobin kristalleşmesi."
+    },
+    {
+      "id": "HBB_HbE_E27K",
+      "gene": "HBB",
+      "label": "HbE (p.Glu27Lys)",
+      "hgvs_c": "c.79G>A",
+      "cds_pos_1based": 79,
+      "ref": "G",
+      "alt": "A",
+      "category": "Patojenik Missense",
+      "clinical_note": "GAG->AAG (Glu27Lys); Güneydoğu Asya'da yaygın, kriptik kırpılma (splice) bölgesi aktive eder."
+    },
+    {
+      "id": "HBB_Q40Ter",
+      "gene": "HBB",
+      "label": "Beta-Talasemi (p.Gln40*)",
+      "hgvs_c": "c.118C>T",
+      "cds_pos_1based": 118,
+      "ref": "C",
+      "alt": "T",
+      "category": "Patojenik Nonsense",
+      "clinical_note": "CAG->TAG erken durdurma kodonu; Akdeniz havzasında sık görülen beta0-talasemi mutasyonu."
+    },
+    {
+      "id": "HBB_E7_Silent",
+      "gene": "HBB",
+      "label": "HBB Kontrol (p.Glu7=, Sessiz)",
+      "hgvs_c": "c.21G>A",
+      "cds_pos_1based": 21,
+      "ref": "G",
+      "alt": "A",
+      "category": "Eşanlamlı Kontrol",
+      "clinical_note": "GAG->GAA; aynı Glu amino asidini kodlayan negatif kontrol (sinonim) mutasyonu."
+    },
+    {
+      "id": "TP53_R175H",
+      "gene": "TP53",
+      "label": "TP53 R175H (p.Arg175His)",
+      "hgvs_c": "c.524G>A",
+      "cds_pos_1based": 524,
+      "ref": "G",
+      "alt": "A",
+      "category": "Patojenik Missense",
+      "clinical_note": "CGC->CAC; insan kanserlerindeki en sık yapısal p53 sıcak nokta mutasyonlarından biri."
+    },
+    {
+      "id": "TP53_R248W",
+      "gene": "TP53",
+      "label": "TP53 R248W (p.Arg248Trp)",
+      "hgvs_c": "c.742C>T",
+      "cds_pos_1based": 742,
+      "ref": "C",
+      "alt": "T",
+      "category": "Patojenik Missense",
+      "clinical_note": "CGG->TGG; DNA ile doğrudan temas eden kritik arjinin kalıntısını bozar."
+    },
+    {
+      "id": "TP53_R273H",
+      "gene": "TP53",
+      "label": "TP53 R273H (p.Arg273His)",
+      "hgvs_c": "c.818G>A",
+      "cds_pos_1based": 818,
+      "ref": "G",
+      "alt": "A",
+      "category": "Patojenik Missense",
+      "clinical_note": "CGT->CAT; DNA fosfat omurgasıyla doğrudan elektrostatik teması ortadan kaldırır."
+    },
+    {
+      "id": "TP53_R213Ter",
+      "gene": "TP53",
+      "label": "TP53 R213* (p.Arg213*)",
+      "hgvs_c": "c.637C>T",
+      "cds_pos_1based": 637,
+      "ref": "C",
+      "alt": "T",
+      "category": "Patojenik Nonsense",
+      "clinical_note": "CGA->TGA; DNA bağlanma alanını kesintiye uğratan klasik erken durdurma mutasyonu."
+    },
+    {
+      "id": "TP53_R175_Silent",
+      "gene": "TP53",
+      "label": "TP53 Kontrol (p.Arg175=, Sessiz)",
+      "hgvs_c": "c.525C>T",
+      "cds_pos_1based": 525,
+      "ref": "C",
+      "alt": "T",
+      "category": "Eşanlamlı Kontrol",
+      "clinical_note": "CGC->CGT; Arg175 korunur, R175H sıcak noktası için negatif sinonim kontrol."
+    }
+  ],
+  "ism_locus": {
+    "gene": "HBB",
+    "name": "HBB N-Terminal (Kodon 1-15, HbS/HbC Sıcak Noktası)",
+    "cds_start_1based": 1,
+    "cds_end_1based": 45,
+    "mlm_core_start_1based": 10,
+    "mlm_core_end_1based": 30,
+    "context_radius": 128
+  },
+  "dnabert2": {
+    "model_name": "zhihan1996/DNABERT-2-117M",
+    "window_size": 192,
+    "window_stride": 96,
+    "variant_context_radius": 128,
+    "pll_core_radius": 12,
+    "alignment_snp_mlm_limit": 20,
+    "batch_size": 24,
+    "use_fp16": true
+  },
+  "lora": {
+    "enabled": true,
+    "save_adapter": true,
+    "eval_external_sample": true,
+    "external_epochs": 4,
+    "external_batch_size": 4,
+    "target_modules": ["Wqkv", "dense"],
+    "r": 8,
+    "alpha": 16,
+    "dropout": 0.05,
+    "epochs": 6,
+    "batch_size": 8,
+    "learning_rate": 0.0005,
+    "max_length": 64,
+    "seed": 42
+  }
+}

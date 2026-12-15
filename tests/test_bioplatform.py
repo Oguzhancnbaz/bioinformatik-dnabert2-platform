@@ -1,0 +1,607 @@
+"""Comprehensive unit & integration tests for the unified BioPython + DNABERT-2 platform."""
+
+from __future__ import annotations
+
+import csv
+import importlib.util
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any, Dict, Optional
+from unittest import mock
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SRC_DIR = PROJECT_ROOT / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from Bio.Seq import Seq
+from Bio.SeqRecord import SeqRecord
+
+from bioplatform.alignment import compare_two_sequences
+from bioplatform.config import BUNDLE_PATH, DATA_DIR, RESULTS_DIR, TABLES_DIR
+from bioplatform.genomics import (
+    apply_cds_point_mutation,
+    compute_base_biophysics,
+    compute_codon_usage_and_rscu,
+    compute_cpg_oe,
+    compute_shannon_entropy,
+    compute_sliding_profiles,
+    extract_gene_architecture,
+    infer_longest_orf,
+)
+from bioplatform.ncbi_fetcher import fetch_genbank_record, load_fasta_pair
+from bioplatform.report_generator import (
+    _tex_escape,
+    generate_latex_and_pdf_report,
+    generate_markdown_report,
+)
+from bioplatform.web_dashboard import generate_interactive_dashboard
+
+HAS_MATPLOTLIB = bool(importlib.util.find_spec("matplotlib"))
+
+
+def _find_node_exe() -> Optional[Path]:
+    found = shutil.which("node")
+    if found:
+        return Path(found)
+    cand = Path.home() / "AppData" / "Local" / "Programs" / "nodejs" / "node.exe"
+    return cand if cand.exists() else None
+
+
+def _check_html_js_syntax(html_path: Path) -> None:
+    """Assert embedded <script> in dashboard HTML has zero JS syntax errors via Node.js."""
+    text = html_path.read_text(encoding="utf-8")
+    if "__BIOPLATFORM_DATA_JSON__" in text:
+        raise AssertionError("Unreplaced __BIOPLATFORM_DATA_JSON__ placeholder in HTML")
+    m = re.search(r"<script>(.*)</script>", text, re.S)
+    if not m:
+        raise AssertionError("No <script> block found in HTML dashboard")
+    script = m.group(1)
+
+    # Verify strict JSON data payload inside script
+    dm = re.search(r"const DATA = (\{.*?\});\s*\n", script, re.S)
+    if not dm:
+        raise AssertionError("Could not locate embedded `const DATA = ...;` JSON object")
+    raw_json = dm.group(1).replace("<\\/", "</")
+    json.loads(raw_json)
+
+    node_exe = _find_node_exe()
+    if node_exe is None:
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        js_file = Path(tmp) / "dashboard_check.js"
+        js_file.write_text(script, encoding="utf-8")
+        proc = subprocess.run(
+            [str(node_exe), "--check", str(js_file)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+        )
+        if proc.returncode != 0:
+            raise AssertionError(f"Node JS syntax check failed:\n{proc.stderr}\n{proc.stdout}")
+
+
+def _build_edge_case_bundle(with_optional_rich_fields: bool = False) -> Dict[str, Any]:
+    """Construct a synthetic custom-gene bundle (no HBB/TP53/INS) for edge-case stress testing."""
+    seq = "AAACCCGGG" + "ATGGCCATTGTAATGGGCCGCTGAAAGGGTGCCCGATAG" * 4 + "TTTTAAAACCCC"
+    rec = SeqRecord(Seq(seq), id="CUSTOM1", description="Synthetic BRCA1-like test transcript")
+    g1 = extract_gene_architecture(
+        rec,
+        {
+            "symbol": "CUSTOM1",
+            "accession": "NM_999001.1",
+            "family": "Test Ailesi",
+            "chromosome": "17q21",
+            "role": "Özel test geni — α/β ± 1°C • A→G",
+            "color": "#38BDF8",
+        },
+    )
+    genes = [g1]
+    windows = [
+        {
+            "gene": "CUSTOM1",
+            "family": "Test Ailesi",
+            "color": "#38BDF8",
+            "start_bp": 0,
+            "end_bp": 120,
+            "region": "CDS",
+            "is_cds": 1,
+            "gc_pct": 55.0,
+            "cpg_oe": 0.42,
+            "pc1": 0.1,
+            "pc2": -0.2,
+            "pc3": 0.05,
+        }
+    ]
+    bundle: Dict[str, Any] = {
+        "metadata": {
+            "generated_at": "2026-12-15T12:00:00",
+            "study_title": "Özel Gen Paneli — Test Çalışması (ΔPLL • ±1°C)",
+            "study_subtitle": "A→T & CpG ≥ 0.60 Test",
+            "python_compute": "3.8.20",
+            "torch_version": "1.13.1+cu117",
+            "cuda_available": False,
+            "gpu_name": "CPU",
+            "model_name": "zhihan1996/DNABERT-2-117M",
+        },
+        "genes": genes,
+        "manifold": {
+            "symbols": ["CUSTOM1"],
+            "token_stats": {"CUSTOM1": {"full_tokens": 40, "cds_tokens": 30, "cds_bp_per_token": 5.2}},
+            "cosine_similarity_full": [[1.0]],
+            "cosine_similarity_cds": [[1.0]],
+            "cluster_order": [0],
+            "cluster_symbols": ["CUSTOM1"],
+            "pca_explained_variance_pct": [100.0, 0.0, 0.0],
+            "pca_biophysics_corr": {
+                "pc1_gc_pearson_r": float("nan"),  # verify NaN sanitization!
+                "pc1_gc_p": 1.0,
+                "pc2_gc_pearson_r": 0.0,
+                "pc2_gc_p": 1.0,
+                "pc1_cpg_spearman_r": 0.0,
+            },
+            "windows": windows,
+            "linear_probe_cds_vs_utr": {"status": "insufficient_classes"},
+            "linear_probe_gene_family": {"status": "insufficient_classes"},
+        },
+        "clinical_variants": [],
+        "ism": None,
+        "alignments": {},
+        "lora_benchmark": {"status": "skipped_by_flag"},
+    }
+
+    if with_optional_rich_fields:
+        aln = compare_two_sequences(
+            "Kisi_A",
+            "ATGGCCATTGTAATGGGCCGCTGAAAGGGTGCCCGATAG",
+            "Kisi_B",
+            "ATGGCCATTGTAATGGGTCGCTGAAAGGGTGCCCGATAG",
+        )
+        aln["dnabert2_semantics"] = {
+            "tokens_seq1": 8,
+            "tokens_seq2": 8,
+            "cosine_similarity": 0.9812,
+            "cosine_distance": 0.0188,
+            "l2_distance": 0.142,
+            "max_pool_cosine_similarity": 0.965,
+            "max_pool_l2_distance": 0.251,
+        }
+        aln["dnabert2_snp_mlm"] = {
+            "scored_count": 1,
+            "total_snps": 1,
+            "truncated": False,
+            "mean_delta_pll": -0.45,
+            "min_delta_pll": -0.45,
+            "mean_delta_pll_per_bp": -0.018,
+            "mean_local_l2": 0.19,
+            "mean_local_max_l2": 0.31,
+            "bpe_shift_count": 0,
+            "top_impact_snp": {"pos": 18, "b1": "C", "b2": "T", "delta_pll": -0.45},
+            "snps": [{"pos": 18, "pos_seq1_1based": 18, "b1": "C", "b2": "T", "delta_pll": -0.45}],
+        }
+        aln["variants"][0]["mlm_score"] = {"delta_pll": -0.45, "local_l2_shift": 0.19}
+        bundle["alignments"]["two_humans_comparison"] = aln
+        bundle["manifold"]["linear_probe_cds_vs_utr"] = {
+            "status": "ok",
+            "n_samples": 20,
+            "n_cds": 10,
+            "n_utr": 10,
+            "cv_folds": 5,
+            "accuracy": 0.9,
+            "macro_f1": 0.9,
+            "mcc": 0.8,
+            "roc_auc": 0.95,
+        }
+        bundle["manifold"]["linear_probe_gene_family"] = {
+            "status": "ok",
+            "classes": ["Test Ailesi", "Diğer"],
+            "cv_folds": 3,
+            "accuracy": 0.85,
+            "macro_f1": 0.84,
+            "mcc": 0.7,
+            "roc_auc": 0.91,
+            "roc_auc_strategy": "ovr_macro",
+        }
+        bundle["manifold"]["pooling_comparison"] = {
+            "mean": {"roc_auc": 0.95},
+            "max": {"roc_auc": 0.91},
+            "mean_max_concat": {"roc_auc": 0.96},
+        }
+        bundle["ism"] = {
+            "gene": "CUSTOM1",
+            "name": "CUSTOM1 N-Terminal (Kodon 1-3)",
+            "auto_fallback": True,
+            "pll_core_radius": 12,
+            "bases": ["A", "C", "G", "T"],
+            "positions": [1, 2, 3, 4, 5, 6],
+            "ref_bases": ["A", "T", "G", "G", "C", "C"],
+            "codons_info": [
+                {"cds_pos": 1, "codon_num": 1, "aa": "M", "aa3": "Met"},
+                {"cds_pos": 2, "codon_num": 1, "aa": "M", "aa3": "Met"},
+                {"cds_pos": 3, "codon_num": 1, "aa": "M", "aa3": "Met"},
+                {"cds_pos": 4, "codon_num": 2, "aa": "A", "aa3": "Ala"},
+                {"cds_pos": 5, "codon_num": 2, "aa": "A", "aa3": "Ala"},
+                {"cds_pos": 6, "codon_num": 2, "aa": "A", "aa3": "Ala"},
+            ],
+            "l2_matrix": [[0.0, 0.2, 0.1, 0.1, 0.2, 0.1]] * 4,
+            "max_l2_matrix": [[0.0, 0.4, 0.2, 0.2, 0.3, 0.2]] * 4,
+            "pos_mean_l2": [0.1, 0.2, 0.1, 0.1, 0.2, 0.1],
+            "mlm_core_positions": [1, 2, 3],
+            "mlm_core_ref_bases": ["A", "T", "G"],
+            "mlm_delta_pll_matrix": [[0.0, -0.5, 0.2]] * 4,
+            "stats": {
+                "n_variants": 18,
+                "synonymous_mean_l2": 0.12,
+                "nonsynonymous_mean_l2": 0.21,
+                "mann_whitney_u": 24.0,
+                "mann_whitney_p": 0.0412,
+                "synonymous_mean_max_l2": 0.25,
+                "nonsynonymous_mean_max_l2": 0.41,
+                "max_l2_mann_whitney_u": 25.0,
+                "max_l2_mann_whitney_p": 0.038,
+            },
+            "records": [],
+        }
+
+    return bundle
+
+
+class TestGenomicsAndAlignment(unittest.TestCase):
+    def test_biophysics_metrics_and_sliding_entropy(self) -> None:
+        seq = "GCGCGCGCGCATATATATAT"
+        stats = compute_base_biophysics(seq)
+        self.assertEqual(stats["length"], 20)
+        self.assertAlmostEqual(stats["gc_pct"], 50.0, places=2)
+        self.assertEqual(stats["h_bonds"], 2 * 10 + 3 * 10)
+        self.assertGreater(stats["tm_c"], 30.0)
+        self.assertGreater(stats["mw_kda"], 0.0)
+        self.assertAlmostEqual(compute_shannon_entropy("ACGT" * 10, 1), 2.0, places=3)
+        self.assertGreater(compute_cpg_oe("CGCGCGCGCG"), 1.5)
+
+        prof = compute_sliding_profiles("ACGT" * 50, bins=20)
+        self.assertIn("entropy_1mer", prof)
+        self.assertEqual(len(prof["entropy_1mer"]), 20)
+        self.assertAlmostEqual(prof["entropy_1mer"][0], 2.0, places=2)
+        empty_prof = compute_sliding_profiles("")
+        self.assertEqual(empty_prof["window_bp"], 0)
+        self.assertEqual(len(empty_prof["entropy_1mer"]), 2)
+
+    def test_codon_usage_and_rscu(self) -> None:
+        cds = "ATGGAGGAGTAA"
+        cu = compute_codon_usage_and_rscu(cds)
+        self.assertEqual(cu["total_codons"], 3)
+        self.assertAlmostEqual(cu["rscu"]["GAG"], 2.0, places=3)
+        self.assertAlmostEqual(cu["rscu"]["GAA"], 0.0, places=3)
+        self.assertAlmostEqual(cu["gc3_pct"], 100.0, places=1)
+
+    def test_infer_longest_orf_and_raw_fasta_architecture(self) -> None:
+        dna_path = DATA_DIR / "dna_verisi.fasta"
+        if dna_path.exists():
+            from Bio import SeqIO
+
+            with open(dna_path, "r", encoding="utf-8") as fh:
+                rec = next(SeqIO.parse(fh, "fasta"))
+            arch = extract_gene_architecture(rec, {"symbol": "TP53", "accession": "NM_000546.6"})
+            self.assertEqual(arch["annotation_source"], "fasta_orf_inferred")
+            self.assertEqual(arch["protein_length"], 393)
+        else:
+            orf = infer_longest_orf("CCC" + "ATG" + "GCT" * 25 + "TAA" + "TTT", min_codons=20)
+            self.assertEqual(orf, (3, 3 + 27 * 3))
+
+    def test_clinical_point_mutation_hbs_silent_and_bounds(self) -> None:
+        utr5 = "ACGTACGTAC"
+        cds = "ATGGTGCATCTGACTCCTGAGGAGAAG"
+        gene_mock = {
+            "symbol": "HBB",
+            "sequence": utr5 + cds,
+            "cds_sequence": cds,
+            "regions": {"cds": {"start": 10, "end": 10 + len(cds)}},
+        }
+        hbs = apply_cds_point_mutation(gene_mock, 20, "A", "T")
+        self.assertEqual(hbs["tx_pos_0based"], 29)
+        self.assertEqual(hbs["ref_codon"], "GAG")
+        self.assertEqual(hbs["mut_codon"], "GTG")
+        self.assertEqual(hbs["ref_aa"], "E")
+        self.assertEqual(hbs["mut_aa"], "V")
+        self.assertEqual(hbs["consequence"], "Missense")
+        self.assertEqual(hbs["sub_class"], "Transversiyon (Tv)")
+
+        silent = apply_cds_point_mutation(gene_mock, 21, "G", "A")
+        self.assertEqual(silent["consequence"], "Synonymous (Sessiz)")
+        self.assertEqual(silent["sub_class"], "Transisyon (Ti)")
+
+        with self.assertRaises(ValueError):
+            apply_cds_point_mutation(gene_mock, 0, "A", "T")
+        with self.assertRaises(ValueError):
+            apply_cds_point_mutation(gene_mock, len(cds) + 5, "A", "T")
+        with self.assertRaises(ValueError):
+            apply_cds_point_mutation(gene_mock, 20, "G", "T")  # wrong ref base
+
+    def test_pairwise_alignment_snp_titv_frameshift_and_empty(self) -> None:
+        seq1 = "ATGGCCATTGTAATGGGCCGCTGAAAGGGTGCCCGATAG"
+        seq2 = "ATGGCCATTGTAATGGGTCGCTGAAAGGGTGCCCGATAG"
+        res = compare_two_sequences("Kisi1", seq1, "Kisi2", seq2)
+        self.assertEqual(res["snp_count"], 1)
+        self.assertEqual(res["indel_count"], 0)
+        self.assertEqual(res["ti_count"], 1)
+        self.assertEqual(res["tv_count"], 0)
+        self.assertIsNone(res["ti_tv_ratio"])  # 1 Ti / 0 Tv must be None, not 1.0!
+        self.assertGreater(res["identity_pct"], 95.0)
+        self.assertEqual(res["synonymous"], 1)
+        self.assertEqual(res["variants"][0]["pos_seq1_1based"], 18)
+
+        # Transversion + transition -> finite ratio
+        res_tv = compare_two_sequences("S1", "ATGGCCATTGTAATGGGC", "S2", "ATGGTCATTGTTATGGGC")
+        self.assertEqual(res_tv["ti_count"], 1)
+        self.assertEqual(res_tv["tv_count"], 1)
+        self.assertAlmostEqual(res_tv["ti_tv_ratio"], 1.0, places=3)
+
+        # Single 1-bp deletion -> exactly 1 frameshift event (not counting every downstream SNP)
+        fs_res = compare_two_sequences(
+            "Ref",
+            "ATGGCCATTGTAATGGGCCGCTGAAAGGGTGCCCGATAG",
+            "Del1",
+            "ATGGCATTGTAATGGGTCGCTGAAAGGGTGCCCGATAG",
+        )
+        self.assertEqual(fs_res["frameshift"], 1)
+
+        # 3-bp in-frame deletion -> 0 frameshifts
+        inframe = compare_two_sequences(
+            "Ref",
+            "ATGGCCATTGTAATGGGCCGCTGAAAGGGTGCCCGATAG",
+            "Del3",
+            "ATGATTGTAATGGGCCGCTGAAAGGGTGCCCGATAG",
+        )
+        self.assertEqual(inframe["frameshift"], 0)
+
+        # Empty sequences must not crash
+        empty_both = compare_two_sequences("E1", "", "E2", "")
+        self.assertEqual(empty_both["alignment_length"], 0)
+        empty_one = compare_two_sequences("E1", "", "S2", "ATGCAT")
+        self.assertEqual(empty_one["indel_count"], 6)
+
+
+class TestOfflineAndFastaResilience(unittest.TestCase):
+    def test_fasta_pair_loading_and_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "pair.fasta"
+            p.write_text(">S1\nATGCATGC\n>S2\nATGGATGC\n", encoding="utf-8")
+            r1, r2 = load_fasta_pair(p)
+            self.assertEqual(r1.id, "S1")
+            self.assertEqual(str(r2.seq), "ATGGATGC")
+
+            p1 = Path(tmp) / "one.fasta"
+            p2 = Path(tmp) / "two.fasta"
+            p1.write_text(">A\nATGC\n", encoding="utf-8")
+            p2.write_text(">B\nATGG\n", encoding="utf-8")
+            ra, rb = load_fasta_pair(p1, p2)
+            self.assertEqual((ra.id, rb.id), ("A", "B"))
+
+            with self.assertRaises(ValueError):
+                load_fasta_pair(p1)  # only 1 sequence
+            with self.assertRaises(FileNotFoundError):
+                load_fasta_pair(Path(tmp) / "missing.fasta")
+
+    def test_fetch_genbank_offline_fallbacks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cdir = Path(tmp)
+            # 1) Offline fallback to cached FASTA when NCBI is unreachable
+            (cdir / "NM_TEST01.1.fasta").write_text(
+                ">NM_TEST01.1 test gene\nATGGCCATTGTAATGGGCCGCTGAAAGGGTGCCCGATAG\n",
+                encoding="utf-8",
+            )
+            with mock.patch("bioplatform.ncbi_fetcher.requests.get", side_effect=OSError("offline")), mock.patch(
+                "bioplatform.ncbi_fetcher.time.sleep"
+            ):
+                rec = fetch_genbank_record("NM_TEST01.1", cache_dir=cdir)
+                self.assertEqual(rec.annotations.get("source_mode"), "offline_fasta_fallback")
+                self.assertGreater(len(rec.seq), 30)
+
+                # 2) Missing completely -> RuntimeError
+                with self.assertRaises(RuntimeError):
+                    fetch_genbank_record("NM_DOES_NOT_EXIST_999.1", cache_dir=cdir)
+
+
+class TestCliParity(unittest.TestCase):
+    def test_run_pipeline_and_run_ps1_flag_parity(self) -> None:
+        import run_pipeline
+
+        parser = run_pipeline.build_arg_parser()
+        cli_opts = set()
+        for act in parser._actions:
+            for opt in act.option_strings:
+                if opt.startswith("--"):
+                    cli_opts.add(opt)
+
+        expected_cli = {
+            "--config",
+            "--refresh-cache",
+            "--no-lora",
+            "--no-pdf",
+            "--render-only",
+            "--bundle",
+            "--fasta1",
+            "--fasta2",
+            "--genes",
+            "--open-dashboard",
+        }
+        self.assertTrue(expected_cli.issubset(cli_opts), f"Missing CLI flags: {expected_cli - cli_opts}")
+
+        ps1_text = (PROJECT_ROOT / "run.ps1").read_text(encoding="utf-8")
+        for flag in expected_cli:
+            self.assertIn(flag, ps1_text, f"run.ps1 does not forward {flag}")
+        for ps_param in (
+            "$Config",
+            "$Genes",
+            "$NoLora",
+            "$NoPdf",
+            "$RenderOnly",
+            "$RefreshCache",
+            "$OpenDashboard",
+            "$Fasta1",
+            "$Fasta2",
+            "$Bundle",
+        ):
+            self.assertIn(ps_param, ps1_text, f"run.ps1 missing param {ps_param}")
+        self.assertIn("$LASTEXITCODE", ps1_text)
+
+
+class TestWebDashboardAndReports(unittest.TestCase):
+    def test_tex_escape_unicode_safety(self) -> None:
+        raw = "A_1 & 50% $x$ -> α→β — test – ±1°C ΔPLL ρ ≥ 0.60 • G≡C"
+        escaped = _tex_escape(raw)
+        for forbidden in ("→", "—", "–", "±", "°", "Δ", "ρ", "≥", "•", "≡"):
+            self.assertNotIn(forbidden, escaped)
+        self.assertIn(r"\_", escaped)
+        self.assertIn(r"\%", escaped)
+        self.assertIn(r"$\rightarrow$", escaped)
+
+    def test_dashboard_and_reports_on_minimal_edge_case_bundle(self) -> None:
+        bundle = _build_edge_case_bundle(with_optional_rich_fields=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            html_path = generate_interactive_dashboard(bundle, tdir / "dash.html")
+            _check_html_js_syntax(html_path)
+
+            md_path = generate_markdown_report(bundle, tdir / "yorum.md")
+            md_txt = md_path.read_text(encoding="utf-8")
+            self.assertIn("CUSTOM1", md_txt)
+            # Must NOT hallucinate hardcoded INS/HbE prose when absent
+            self.assertNotIn("HbE (GTGA", md_txt)
+            self.assertNotIn("-2.425", md_txt)
+
+            tex_res = generate_latex_and_pdf_report(bundle, tdir, tdir / "rapor.tex", compile_pdf=False)
+            tex_txt = Path(tex_res["tex_path"]).read_text(encoding="utf-8")
+            self.assertNotIn(r"\usepackage{float}", tex_txt)
+            self.assertNotIn(r"\usepackage{booktabs}", tex_txt)
+            self.assertIn("CUSTOM1", tex_txt)
+            self.assertNotIn("→", tex_txt)
+
+    def test_dashboard_and_reports_on_rich_schema_bundle(self) -> None:
+        bundle = _build_edge_case_bundle(with_optional_rich_fields=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            html_path = generate_interactive_dashboard(bundle, tdir / "dash_rich.html")
+            _check_html_js_syntax(html_path)
+
+            md_txt = generate_markdown_report(bundle, tdir / "yorum.md").read_text(encoding="utf-8")
+            self.assertIn("∞ (Tv=0)", md_txt)
+            self.assertIn("Mann-Whitney", md_txt)
+            self.assertIn("SNP Bazlı DNABERT-2 MLM", md_txt)
+
+            tex_res = generate_latex_and_pdf_report(bundle, tdir, tdir / "rapor.tex", compile_pdf=False)
+            tex_txt = Path(tex_res["tex_path"]).read_text(encoding="utf-8")
+            self.assertIn(r"$\infty$ (Tv=0)", tex_txt)
+            self.assertIn("Mann-Whitney", tex_txt)
+            self.assertIn("ROC-AUC (OvR)", tex_txt)
+            self.assertIn("PairwiseAligner", tex_txt)
+
+
+@unittest.skipUnless(HAS_MATPLOTLIB, "matplotlib not installed in current Python environment")
+class TestVisualizationsEdgeCases(unittest.TestCase):
+    def test_generate_all_figures_on_minimal_and_rich_edge_bundles(self) -> None:
+        from bioplatform.visualizations import generate_all_figures
+
+        for rich in (False, True):
+            bundle = _build_edge_case_bundle(with_optional_rich_fields=rich)
+            with tempfile.TemporaryDirectory() as tmp:
+                fig_paths = generate_all_figures(bundle, Path(tmp))
+                self.assertEqual(len(fig_paths), 5)
+                for fp in fig_paths:
+                    self.assertTrue(fp.exists(), f"Missing figure: {fp.name}")
+                    self.assertGreater(fp.stat().st_size, 10000)
+
+
+class TestGeneratedBundleAndCsvSchema(unittest.TestCase):
+    @unittest.skipUnless(BUNDLE_PATH.exists(), "results/analysis_bundle.json not generated yet")
+    def test_bundle_csv_dashboard_and_tex_integrity(self) -> None:
+        raw_text = BUNDLE_PATH.read_text(encoding="utf-8")
+        self.assertNotIn(": NaN", raw_text)
+        self.assertNotIn(": Infinity", raw_text)
+        bundle = json.loads(raw_text)
+
+        for key in ("metadata", "genes", "manifold", "clinical_variants", "ism", "alignments", "lora_benchmark"):
+            self.assertIn(key, bundle)
+        self.assertGreaterEqual(len(bundle["genes"]), 1)
+
+        # Gene architecture & sliding entropy
+        for g in bundle["genes"]:
+            self.assertIn("entropy_1mer", g["profiles"])
+            self.assertIn("exons", g)
+            self.assertIn("annotation_source", g)
+
+        # Manifold & multi-class family ROC-AUC
+        manifold = bundle["manifold"]
+        self.assertEqual(len(manifold["pca_explained_variance_pct"]), 3)
+        self.assertIn("token_stats", manifold)
+        fam = manifold.get("linear_probe_gene_family", {})
+        if fam.get("status") == "ok":
+            self.assertIn("roc_auc", fam)
+            self.assertGreater(fam["roc_auc"], 0.0)
+
+        # Clinical variants vs ISM ΔPLL exact consistency (same pll_core_radius!)
+        ism = bundle.get("ism")
+        if ism and bundle["clinical_variants"]:
+            rec_map = {(r["cds_pos"], r["alt"]): r for r in ism.get("records", [])}
+            for v in bundle["clinical_variants"]:
+                self.assertIn("bpe_boundary_shift", v["scores"])
+                self.assertIn("delta_center_ll", v["scores"])
+                if v["gene"] == ism["gene"]:
+                    key = (v["cds_pos_1based"], v["alt_base"])
+                    if key in rec_map and rec_map[key].get("delta_pll") is not None:
+                        self.assertAlmostEqual(
+                            v["scores"]["delta_pll"],
+                            rec_map[key]["delta_pll"],
+                            places=3,
+                            msg=f"ISM vs Clinical Variant ΔPLL mismatch for {v['id']}",
+                        )
+
+        # Alignment Ti/Tv nullability when tv_count == 0
+        for aln in bundle["alignments"].values():
+            if aln["tv_count"] == 0:
+                self.assertIsNone(aln["ti_tv_ratio"])
+
+        # All 7 CSV tables exist and parse cleanly
+        expected_csvs = {
+            "gen_ozet_tablosu.csv": {"Gen", "Erisim_Kodu", "Kaynak", "BPE_Token_Full", "BPE_Token_CDS", "GC_Yuzde", "Tm_C", "CpG_OE"},
+            "klinik_varyant_skorlari.csv": {"ID", "Gen", "DNABERT2_Delta_PLL", "DNABERT2_Delta_Center_LL", "DNABERT2_Local_Max_L2", "BPE_Sinir_Kaymasi"},
+            "ism_mutagenez_tablosu.csv": {"cds_pos", "ref", "alt", "l2_shift", "max_l2_shift", "delta_pll", "bpe_boundary_shift"},
+            "dnabert2_benzerlik_matrisi.csv": {"Gen"},
+            "ikili_hizalama_ozeti.csv": {"Karsilastirma", "Ozdeslik_Yuzde", "SNP", "InDel", "Nonsense", "Frameshift", "DNABERT2_MaxPool_CosSim"},
+            "iki_birey_snp_mlm_skorlari.csv": {"pos", "b1", "b2", "delta_pll", "local_l2_shift", "bpe_boundary_shift"},
+            "lora_egitim_gecmisi.csv": {"epoch", "train_loss", "val_loss", "val_macro_f1", "val_roc_auc"},
+        }
+        for fname, req_cols in expected_csvs.items():
+            fpath = TABLES_DIR / fname
+            self.assertTrue(fpath.exists(), f"Missing CSV table: {fname}")
+            with open(fpath, "r", encoding="utf-8-sig", newline="") as fh:
+                reader = csv.DictReader(fh)
+                self.assertIsNotNone(reader.fieldnames)
+                missing = req_cols - set(reader.fieldnames or [])
+                self.assertFalse(missing, f"{fname} missing columns: {missing}")
+
+        # Dashboard HTML JS syntax check
+        dash_path = RESULTS_DIR / "genomik_dashboard.html"
+        if dash_path.exists():
+            _check_html_js_syntax(dash_path)
+
+        # LaTeX built-in package compliance
+        tex_path = RESULTS_DIR / "bilimsel_rapor.tex"
+        if tex_path.exists():
+            tex_txt = tex_path.read_text(encoding="utf-8")
+            self.assertNotIn(r"\usepackage{float}", tex_txt)
+            self.assertNotIn(r"\usepackage{booktabs}", tex_txt)
+
+
+if __name__ == "__main__":
+    unittest.main()
