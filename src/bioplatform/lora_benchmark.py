@@ -16,11 +16,11 @@ import numpy as np
 import torch
 from peft import LoraConfig, get_peft_model, get_peft_model_state_dict
 from sklearn.metrics import accuracy_score, f1_score, matthews_corrcoef, roc_auc_score
-from sklearn.model_selection import train_test_split
 from torch.utils.data import DataLoader, Dataset
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-from bioplatform.config import EXTERNAL_DNABERT2_REPO, LORA_ADAPTER_DIR
+from bioplatform.config import EXTERNAL_DNABERT2_REPO, LORA_ADAPTER_DIR, repo_relative
+from bioplatform.evaluation import build_cds_utr_windows, disjoint_group_partition
 
 warnings.filterwarnings("ignore", category=FutureWarning)
 warnings.filterwarnings("ignore", category=UserWarning)
@@ -70,42 +70,6 @@ def _set_seed(seed: int) -> None:
         torch.cuda.manual_seed_all(seed)
 
 
-def _build_cds_utr_dataset(
-    genes: List[Dict[str, Any]],
-    window_bp: int = 128,
-    stride_bp: int = 40,
-) -> Tuple[List[str], List[int]]:
-    """Build CDS (1) vs UTR (0) DNA sequence slices from RefSeq transcripts."""
-    seqs: List[str] = []
-    labels: List[int] = []
-    for g in genes:
-        full = g["sequence"]
-        cds_s = g["regions"]["cds"]["start"]
-        cds_e = g["regions"]["cds"]["end"]
-
-        # Pure CDS slices
-        cds_sub = full[cds_s:cds_e]
-        for s in range(0, max(1, len(cds_sub) - window_bp + 1), stride_bp):
-            chunk = cds_sub[s : s + window_bp]
-            if len(chunk) >= 64:
-                seqs.append(chunk)
-                labels.append(1)
-
-        # Pure UTR slices (5' and 3')
-        for utr_sub in (full[:cds_s], full[cds_e:]):
-            if len(utr_sub) >= 48:
-                if len(utr_sub) <= window_bp:
-                    seqs.append(utr_sub)
-                    labels.append(0)
-                else:
-                    for s in range(0, len(utr_sub) - window_bp + 1, stride_bp):
-                        chunk = utr_sub[s : s + window_bp]
-                        if len(chunk) >= 48:
-                            seqs.append(chunk)
-                            labels.append(0)
-    return seqs, labels
-
-
 def _load_csv_split(path: Path) -> Tuple[List[str], List[int]]:
     """Load a DNABERT_2 sample_data CSV file (sequence,label)."""
     seqs: List[str] = []
@@ -121,11 +85,11 @@ def _load_csv_split(path: Path) -> Tuple[List[str], List[int]]:
 
 
 def _inspect_external_dnabert2_sample() -> Dict[str, Any]:
-    """Inspect C:\\Users\\oguzh\\DNABERT_2 repo structure and sample_data split hygiene."""
+    """Inspect the external DNABERT_2 checkout (see config.EXTERNAL_DNABERT2_REPO) and its sample_data split hygiene."""
     sample_dir = EXTERNAL_DNABERT2_REPO / "sample_data"
     finetune_script = EXTERNAL_DNABERT2_REPO / "finetune" / "train.py"
     info: Dict[str, Any] = {
-        "repo_path": str(EXTERNAL_DNABERT2_REPO),
+        "repo_path": repo_relative(EXTERNAL_DNABERT2_REPO),
         "repo_found": EXTERNAL_DNABERT2_REPO.exists(),
         "finetune_script_found": finetune_script.exists(),
         "sample_data_found": sample_dir.exists(),
@@ -202,6 +166,7 @@ def _train_and_eval_lora(
     save_dir: Optional[Path] = None,
     extra_eval_splits: Optional[Dict[str, Tuple[List[str], List[int]]]] = None,
     task_label: str = "cds_vs_utr",
+    split_meta: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Train a PEFT LoRA adapter on GTX 1650 CUDA, evaluate splits, persist adapter + metrics, and free VRAM."""
     t0 = time.time()
@@ -389,6 +354,8 @@ def _train_and_eval_lora(
                 "extra_metrics": extra_metrics,
                 "history": history,
             }
+            if split_meta:
+                meta_payload.update(split_meta)
             (save_dir / "metrics.json").write_text(
                 json.dumps(meta_payload, ensure_ascii=False, indent=2),
                 encoding="utf-8",
@@ -396,7 +363,7 @@ def _train_and_eval_lora(
             saved_paths = sorted(p for p in save_dir.iterdir() if p.is_file())
             adapter_files = [p.name for p in saved_paths]
             adapter_size_kb = round(sum(p.stat().st_size for p in saved_paths) / 1024.0, 1)
-            adapter_dir_str = str(save_dir)
+            adapter_dir_str = repo_relative(save_dir)
 
         return {
             "status": "ok",
@@ -427,7 +394,7 @@ def _run_external_dnabert2_sample_benchmark(
     lora_cfg: Dict[str, Any],
     adapter_root: Path,
 ) -> Dict[str, Any]:
-    """Run a lightweight PEFT LoRA benchmark on C:\\Users\\oguzh\\DNABERT_2\\sample_data."""
+    """Run a lightweight PEFT LoRA benchmark on the external DNABERT_2 checkout's sample_data."""
     sample_dir = EXTERNAL_DNABERT2_REPO / "sample_data"
     train_p = sample_dir / "train.csv"
     dev_p = sample_dir / "dev.csv"
@@ -498,7 +465,7 @@ def run_lora_cds_vs_utr_benchmark(
     out_root = adapter_root or LORA_ADAPTER_DIR
     repo_info = _inspect_external_dnabert2_sample()
 
-    seqs, labels = _build_cds_utr_dataset(genes, window_bp=128, stride_bp=40)
+    seqs, labels, groups = build_cds_utr_windows(genes, window_bp=128, stride_bp=40)
     n_cds = sum(1 for y in labels if y == 1)
     n_utr = sum(1 for y in labels if y == 0)
 
@@ -512,14 +479,31 @@ def run_lora_cds_vs_utr_benchmark(
             "external_repo": repo_info,
         }
 
-    x_train, x_temp, y_train, y_temp = train_test_split(
-        seqs, labels, test_size=0.34, stratify=labels, random_state=seed
-    )
-    min_temp_cls = min(y_temp.count(0), y_temp.count(1))
-    strat_temp = y_temp if min_temp_cls >= 2 else None
-    x_val, x_test, y_val, y_test = train_test_split(
-        x_temp, y_temp, test_size=0.5, stratify=strat_temp, random_state=seed
-    )
+    # Gene-disjoint split: neighbouring windows overlap by 88 bp, so a random
+    # split would put near-identical sequences in both train and test.
+    partition = disjoint_group_partition(groups, labels, seed=seed)
+    if partition is None:
+        if repo_info["sample_data_found"] and lora_cfg.get("eval_external_sample", True):
+            repo_info["benchmark"] = _run_external_dnabert2_sample_benchmark(model_name, lora_cfg, out_root)
+        return {
+            "status": "skipped_insufficient_groups",
+            "n_cds": n_cds,
+            "n_utr": n_utr,
+            "n_genes": len(set(groups)),
+            "split_strategy": "group_shuffle_by_gene",
+            "external_repo": repo_info,
+        }
+
+    def _take(key: str) -> Tuple[List[str], List[int]]:
+        idx = partition[key]
+        return [seqs[i] for i in idx], [labels[i] for i in idx]
+
+    x_train, y_train = _take("train")
+    x_val, y_val = _take("val")
+    x_test, y_test = _take("test")
+    split_genes = {
+        key: sorted({groups[i] for i in partition[key]}) for key in ("train", "val", "test")
+    }
 
     main_res = _train_and_eval_lora(
         x_train=x_train,
@@ -534,6 +518,12 @@ def run_lora_cds_vs_utr_benchmark(
         batch_size=int(lora_cfg.get("batch_size", 8)),
         save_dir=out_root / "cds_vs_utr",
         task_label="cds_vs_utr",
+        split_meta={
+            "split_strategy": "group_shuffle_by_gene",
+            "train_genes": split_genes["train"],
+            "val_genes": split_genes["val"],
+            "test_genes": split_genes["test"],
+        },
     )
 
     if repo_info["sample_data_found"] and lora_cfg.get("eval_external_sample", True):
@@ -552,10 +542,15 @@ def run_lora_cds_vs_utr_benchmark(
         "adapter_dir": main_res["adapter_dir"],
         "adapter_files": main_res["adapter_files"],
         "adapter_size_kb": main_res["adapter_size_kb"],
+        "split_strategy": "group_shuffle_by_gene",
+        "train_genes": split_genes["train"],
+        "val_genes": split_genes["val"],
+        "test_genes": split_genes["test"],
         "dataset": {
             "total": len(seqs),
             "n_cds": n_cds,
             "n_utr": n_utr,
+            "n_genes": len(set(groups)),
             "train": len(x_train),
             "val": len(x_val),
             "test": len(x_test),

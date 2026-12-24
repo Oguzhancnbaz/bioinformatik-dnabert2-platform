@@ -20,6 +20,11 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from transformers import AutoModelForMaskedLM, AutoTokenizer
 
+from bioplatform.evaluation import (
+    summarise_probe_split,
+    variant_window_bounds,
+    window_bp_normalise,
+)
 from bioplatform.genomics import AA_THREE, CODON_TO_AA, compute_cpg_oe
 
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -297,6 +302,51 @@ class DNABERT2Engine:
             "center_span": center_span,
         }
 
+    def _compute_window_pll(self, window_seq: str) -> Dict[str, float]:
+        """Mask every non-special token in the window and sum their log-likelihoods.
+
+        Unlike the core-restricted PLL, this covers the whole window, so the
+        reference and mutant sums describe spans of identical nucleotide
+        length and stay comparable under a changed BPE segmentation.
+        """
+        enc = self.tokenizer(
+            window_seq, return_tensors="pt", truncation=True, max_length=512
+        )
+        input_ids = enc["input_ids"][0]
+        token_indices = [
+            tidx
+            for tidx in range(int(input_ids.shape[0]))
+            if int(input_ids[tidx].item()) not in self.special_ids
+        ]
+        if not token_indices:
+            return {"pll_sum": 0.0, "n_tokens": 0, "n_bp": len(window_seq)}
+
+        pll_sum = 0.0
+        for start in range(0, len(token_indices), self.batch_size):
+            chunk = token_indices[start : start + self.batch_size]
+            batch_ids = input_ids.unsqueeze(0).repeat(len(chunk), 1).to(self.device)
+            batch_attn = torch.ones_like(batch_ids)
+            for row_idx, tok_idx in enumerate(chunk):
+                batch_ids[row_idx, tok_idx] = self.mask_token_id
+
+            with torch.no_grad():
+                with torch.cuda.amp.autocast(enabled=self.use_fp16):
+                    logits = self.mlm_model(
+                        input_ids=batch_ids, attention_mask=batch_attn
+                    ).logits
+                logits = logits.float()
+
+            for row_idx, tok_idx in enumerate(chunk):
+                target = int(input_ids[tok_idx].item())
+                lp = F.log_softmax(logits[row_idx, tok_idx, :], dim=-1)[target].item()
+                pll_sum += float(lp)
+
+        return {
+            "pll_sum": pll_sum,
+            "n_tokens": len(token_indices),
+            "n_bp": len(window_seq),
+        }
+
     def _compute_bp_perturbation_profile(
         self, window_ref: str, window_mut: str, center_pos: int, radius: int = 50
     ) -> Dict[str, List[float]]:
@@ -356,9 +406,9 @@ class DNABERT2Engine:
         if tx_pos_0based < 0 or tx_pos_0based >= len(seq):
             raise ValueError(f"tx_pos_0based={tx_pos_0based} dizi uzunluğu ({len(seq)}) dışında.")
 
-        lo = max(0, tx_pos_0based - context_radius)
-        hi = min(len(seq), tx_pos_0based + context_radius + 1)
-        local_center = tx_pos_0based - lo
+        lo, hi, local_center = variant_window_bounds(
+            tx_pos_0based, len(seq), context_radius
+        )
 
         win_ref = seq[lo:hi]
         win_mut = win_ref[:local_center] + alt_base.upper() + win_ref[local_center + 1 :]
@@ -372,6 +422,18 @@ class DNABERT2Engine:
         delta_pll = pll_mut["pll_sum"] - pll_ref["pll_sum"]
         delta_pll_per_bp = pll_mut["pll_per_bp"] - pll_ref["pll_per_bp"]
         delta_center_ll = pll_mut["center_ll"] - pll_ref["center_ll"]
+
+        # Headline metric: whole-window masked PLL as a per-nucleotide density.
+        # The core-restricted delta above sums a different number of BPE tokens
+        # for reference and mutant, so it is kept only as a diagnostic.
+        win_pll_ref = self._compute_window_pll(win_ref)
+        win_pll_mut = self._compute_window_pll(win_mut)
+        delta_pll_per_bp_window = window_bp_normalise(
+            win_pll_mut["pll_sum"], int(win_pll_mut["n_bp"])
+        ) - window_bp_normalise(win_pll_ref["pll_sum"], int(win_pll_ref["n_bp"]))
+        delta_pll_per_token = win_pll_mut["pll_sum"] / max(
+            int(win_pll_mut["n_tokens"]), 1
+        ) - win_pll_ref["pll_sum"] / max(int(win_pll_ref["n_tokens"]), 1)
 
         # Local window mean & max embedding shift
         mean_embs, max_embs, tok_cnts = self.encode_sequences([win_ref, win_mut], batch_size=2)
@@ -407,6 +469,14 @@ class DNABERT2Engine:
             "bpe_boundary_shift": bpe_boundary_shift,
             "pll_ref": _safe_float(pll_ref["pll_sum"], 0.0, 4),
             "pll_mut": _safe_float(pll_mut["pll_sum"], 0.0, 4),
+            "scoring_method": "full_window_masked_pll_per_bp",
+            "delta_pll_per_bp_window": _safe_float(delta_pll_per_bp_window, 0.0, 6),
+            "delta_pll_per_token": _safe_float(delta_pll_per_token, 0.0, 5),
+            "window_pll_ref": _safe_float(win_pll_ref["pll_sum"], 0.0, 4),
+            "window_pll_mut": _safe_float(win_pll_mut["pll_sum"], 0.0, 4),
+            "n_window_tokens_ref": int(win_pll_ref["n_tokens"]),
+            "n_window_tokens_mut": int(win_pll_mut["n_tokens"]),
+            "delta_pll_core_raw": _safe_float(delta_pll, 0.0, 4),
             "delta_pll": _safe_float(delta_pll, 0.0, 4),
             "delta_pll_per_bp": _safe_float(delta_pll_per_bp, 0.0, 5),
             "delta_center_ll": _safe_float(delta_center_ll, 0.0, 4),
@@ -524,6 +594,8 @@ class DNABERT2Engine:
                 "cos_dist": _safe_float(cos_d, 0.0, 6),
                 "delta_pll": None,
                 "delta_pll_per_bp": None,
+                "delta_pll_per_bp_window": None,
+                "delta_pll_core_raw": None,
                 "delta_center_ll": None,
                 "bpe_boundary_shift": None,
             })
@@ -531,6 +603,7 @@ class DNABERT2Engine:
         # Focused MLM ΔPLL matrix on the clinical core using exact config pll_core_radius
         core_positions = list(range(core_s1, core_e1 + 1))
         mlm_matrix = np.zeros((4, len(core_positions)), dtype=np.float32)
+        mlm_raw_matrix = np.zeros((4, len(core_positions)), dtype=np.float32)
         rec_lookup = {(r["cds_pos"], r["alt"]): r for r in records}
 
         for c_idx, cds_p in enumerate(core_positions):
@@ -547,12 +620,16 @@ class DNABERT2Engine:
                     pll_core_radius=core_rad,
                     include_profile=False,
                 )
-                mlm_matrix[b_idx, c_idx] = res["delta_pll"]
+                mlm_matrix[b_idx, c_idx] = res["delta_pll_per_bp_window"]
+                mlm_raw_matrix[b_idx, c_idx] = res["delta_pll_core_raw"]
                 if (cds_p, alt_b) in rec_lookup:
-                    rec_lookup[(cds_p, alt_b)]["delta_pll"] = res["delta_pll"]
-                    rec_lookup[(cds_p, alt_b)]["delta_pll_per_bp"] = res["delta_pll_per_bp"]
-                    rec_lookup[(cds_p, alt_b)]["delta_center_ll"] = res["delta_center_ll"]
-                    rec_lookup[(cds_p, alt_b)]["bpe_boundary_shift"] = res["bpe_boundary_shift"]
+                    rec = rec_lookup[(cds_p, alt_b)]
+                    rec["delta_pll"] = res["delta_pll"]
+                    rec["delta_pll_per_bp"] = res["delta_pll_per_bp"]
+                    rec["delta_pll_per_bp_window"] = res["delta_pll_per_bp_window"]
+                    rec["delta_pll_core_raw"] = res["delta_pll_core_raw"]
+                    rec["delta_center_ll"] = res["delta_center_ll"]
+                    rec["bpe_boundary_shift"] = res["bpe_boundary_shift"]
 
         # Statistical tests: Non-synonymous vs Synonymous L2 & max-L2 shift
         mw_stat, mw_p = (0.0, 1.0)
@@ -590,7 +667,11 @@ class DNABERT2Engine:
             "pos_mean_l2": pos_mean_l2,
             "mlm_core_positions": core_positions,
             "mlm_core_ref_bases": [cds_seq[p - 1] for p in core_positions],
-            "mlm_delta_pll_matrix": [[_safe_float(v, 0.0, 4) for v in row] for row in mlm_matrix],
+            "scoring_method": "full_window_masked_pll_per_bp",
+            "mlm_delta_pll_matrix": [[_safe_float(v, 0.0, 6) for v in row] for row in mlm_matrix],
+            "mlm_delta_pll_core_raw_matrix": [
+                [_safe_float(v, 0.0, 4) for v in row] for row in mlm_raw_matrix
+            ],
             "stats": {
                 "n_variants": len(records),
                 "synonymous_mean_l2": _safe_float(np.mean(syn_l2), 0.0, 4) if syn_l2 else 0.0,
@@ -761,49 +842,94 @@ class DNABERT2Engine:
             entry["pc3"] = _safe_float(coords[idx, 2], 0.0, 4) if coords.shape[1] >= 3 else 0.0
             windows_out.append(entry)
 
-        def _eval_binary_probe(X: np.ndarray, y: np.ndarray) -> Dict[str, Any]:
-            if len(set(y.tolist())) < 2:
-                return {"status": "insufficient_classes"}
-            n_utr = int((y == 0).sum())
-            n_cds = int((y == 1).sum())
-            min_cls = min(n_utr, n_cds)
-            if min_cls < 3:
-                return {"status": "insufficient_classes", "n_cds": n_cds, "n_utr": n_utr}
-            n_splits = min(5, min_cls)
-            skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
+        def _new_clf() -> Any:
+            return make_pipeline(
+                StandardScaler(),
+                LogisticRegression(max_iter=1000, class_weight="balanced", C=1.0, random_state=42),
+            )
+
+        def _run_folds(
+            X: np.ndarray, y: np.ndarray, folds: List[Tuple[List[int], List[int]]]
+        ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
             preds = np.zeros_like(y)
             probs = np.zeros(len(y), dtype=np.float64)
-            for tr_idx, te_idx in skf.split(X, y):
-                clf = make_pipeline(
-                    StandardScaler(),
-                    LogisticRegression(max_iter=1000, class_weight="balanced", C=1.0, random_state=42),
-                )
+            covered = np.zeros(len(y), dtype=bool)
+            for tr_idx, te_idx in folds:
+                clf = _new_clf()
                 clf.fit(X[tr_idx], y[tr_idx])
                 preds[te_idx] = clf.predict(X[te_idx])
                 probs[te_idx] = clf.predict_proba(X[te_idx])[:, 1]
+                covered[te_idx] = True
+            return preds, probs, covered
+
+        def _binary_metrics(y: np.ndarray, preds: np.ndarray, probs: np.ndarray) -> Dict[str, Any]:
             return {
-                "status": "ok",
-                "n_samples": int(len(y)),
-                "n_cds": n_cds,
-                "n_utr": n_utr,
-                "cv_folds": n_splits,
                 "accuracy": _safe_float(accuracy_score(y, preds), 0.0, 4),
                 "macro_f1": _safe_float(f1_score(y, preds, average="macro", zero_division=0), 0.0, 4),
                 "mcc": _safe_float(matthews_corrcoef(y, preds), 0.0, 4),
                 "roc_auc": _safe_float(roc_auc_score(y, probs), 0.0, 4),
             }
 
-        # Frozen Embedding Linear Probe: CDS vs UTR (adaptive Stratified K-Fold CV + Mean vs Max vs Concat)
+        def _eval_binary_probe_random(X: np.ndarray, y: np.ndarray) -> Dict[str, Any]:
+            """Optimistic random-fold CV. Overlapping windows leak across folds;
+            kept only so the method-validation figure can show the inflation."""
+            if len(set(y.tolist())) < 2:
+                return {"status": "insufficient_classes"}
+            min_cls = min(int((y == 0).sum()), int((y == 1).sum()))
+            if min_cls < 3:
+                return {"status": "insufficient_classes"}
+            n_splits = min(5, min_cls)
+            skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
+            folds = [(list(tr), list(te)) for tr, te in skf.split(X, y)]
+            preds, probs, _ = _run_folds(X, y, folds)
+            out = {"status": "ok", "cv_folds": n_splits, "split_strategy": "random_stratified_kfold"}
+            out.update(_binary_metrics(y, preds, probs))
+            return out
+
+        def _eval_binary_probe(
+            X: np.ndarray, y: np.ndarray, groups: List[str], n_splits: int = 5
+        ) -> Dict[str, Any]:
+            """Gene-held-out CV: no transcript contributes windows to both sides."""
+            split = summarise_probe_split(groups, y.tolist(), n_splits=n_splits, seed=42)
+            base = {
+                "split_strategy": split["split_strategy"],
+                "n_groups": split["n_groups"],
+                "skipped_folds": split["skipped_folds"],
+            }
+            if split["status"] != "ok":
+                return dict(base, status=split["status"])
+            preds, probs, covered = _run_folds(X, y, split["folds"])
+            y_c, p_c, pr_c = y[covered], preds[covered], probs[covered]
+            if len(set(y_c.tolist())) < 2:
+                return dict(base, status="insufficient_classes")
+            out = dict(
+                base,
+                status="ok",
+                n_samples=int(covered.sum()),
+                n_cds=int((y_c == 1).sum()),
+                n_utr=int((y_c == 0).sum()),
+                cv_folds=len(split["folds"]),
+            )
+            out.update(_binary_metrics(y_c, p_c, pr_c))
+            return out
+
+        # Frozen Embedding Linear Probe: CDS vs UTR (gene-held-out CV + Mean vs Max vs Concat)
+        win_groups = [m["gene"] for m in win_meta]
         y_cds = np.array([m["is_cds"] for m in win_meta], dtype=int)
-        probe_cds = _eval_binary_probe(win_embs, y_cds)
+        probe_cds = _eval_binary_probe(win_embs, y_cds, win_groups)
+        probe_cds["leaky_random_cv"] = _eval_binary_probe_random(win_embs, y_cds)
         pooling_comparison: Dict[str, Any] = {}
         if probe_cds.get("status") == "ok":
-            probe_max = _eval_binary_probe(win_max_embs, y_cds)
-            probe_concat = _eval_binary_probe(np.hstack([win_embs, win_max_embs]), y_cds)
+            probe_max = _eval_binary_probe(win_max_embs, y_cds, win_groups)
+            probe_concat = _eval_binary_probe(
+                np.hstack([win_embs, win_max_embs]), y_cds, win_groups
+            )
+            metric_keys = ("accuracy", "macro_f1", "mcc", "roc_auc")
             pooling_comparison = {
-                "mean": {k: probe_cds[k] for k in ("accuracy", "macro_f1", "mcc", "roc_auc")},
-                "max": {k: probe_max[k] for k in ("accuracy", "macro_f1", "mcc", "roc_auc")},
-                "mean_max_concat": {k: probe_concat[k] for k in ("accuracy", "macro_f1", "mcc", "roc_auc")},
+                "split_strategy": probe_cds["split_strategy"],
+                "mean": {k: probe_cds[k] for k in metric_keys},
+                "max": {k: probe_max.get(k, 0.0) for k in metric_keys},
+                "mean_max_concat": {k: probe_concat.get(k, 0.0) for k in metric_keys},
             }
 
         # Frozen Embedding Linear Probe: Gene Family Classification (with multi-class macro-OvR ROC-AUC)
@@ -812,40 +938,73 @@ class DNABERT2Engine:
         probe_family: Dict[str, Any] = {"status": "insufficient_classes"}
         if len(unique_fams) >= 2:
             y_fam = np.array([unique_fams.index(f) for f in fam_labels], dtype=int)
-            min_cls = min(int((y_fam == i).sum()) for i in range(len(unique_fams)))
-            if min_cls >= 3:
-                n_splits = min(5, min_cls)
-                skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=42)
+
+            def _fam_metrics(
+                folds: List[Tuple[List[int], List[int]]]
+            ) -> Optional[Dict[str, Any]]:
                 preds_f = np.zeros_like(y_fam)
                 probs_f = np.zeros((len(y_fam), len(unique_fams)), dtype=np.float64)
-                for tr_idx, te_idx in skf.split(win_embs, y_fam):
-                    clf = make_pipeline(
-                        StandardScaler(),
-                        LogisticRegression(max_iter=1000, class_weight="balanced", C=1.0, random_state=42),
-                    )
+                covered = np.zeros(len(y_fam), dtype=bool)
+                for tr_idx, te_idx in folds:
+                    if len(set(y_fam[tr_idx].tolist())) < len(unique_fams):
+                        continue
+                    clf = _new_clf()
                     clf.fit(win_embs[tr_idx], y_fam[tr_idx])
                     preds_f[te_idx] = clf.predict(win_embs[te_idx])
                     probs_f[te_idx] = clf.predict_proba(win_embs[te_idx])
+                    covered[te_idx] = True
+                if not covered.any() or len(set(y_fam[covered].tolist())) < 2:
+                    return None
+                yc, pc, prc = y_fam[covered], preds_f[covered], probs_f[covered]
                 try:
-                    if len(unique_fams) == 2:
-                        fam_auc = float(roc_auc_score(y_fam, probs_f[:, 1]))
+                    present = sorted(set(yc.tolist()))
+                    if len(present) == 2:
+                        fam_auc = float(roc_auc_score(yc, prc[:, present[1]]))
                         auc_strategy = "binary"
                     else:
-                        fam_auc = float(roc_auc_score(y_fam, probs_f, multi_class="ovr", average="macro"))
+                        fam_auc = float(
+                            roc_auc_score(yc, prc[:, present], multi_class="ovr", average="macro")
+                        )
                         auc_strategy = "ovr_macro"
                 except Exception:
                     fam_auc = 0.0
                     auc_strategy = "unavailable"
-                probe_family = {
-                    "status": "ok",
-                    "classes": unique_fams,
-                    "cv_folds": n_splits,
-                    "accuracy": _safe_float(accuracy_score(y_fam, preds_f), 0.0, 4),
-                    "macro_f1": _safe_float(f1_score(y_fam, preds_f, average="macro", zero_division=0), 0.0, 4),
-                    "mcc": _safe_float(matthews_corrcoef(y_fam, preds_f), 0.0, 4),
+                return {
+                    "n_samples": int(covered.sum()),
+                    "accuracy": _safe_float(accuracy_score(yc, pc), 0.0, 4),
+                    "macro_f1": _safe_float(f1_score(yc, pc, average="macro", zero_division=0), 0.0, 4),
+                    "mcc": _safe_float(matthews_corrcoef(yc, pc), 0.0, 4),
                     "roc_auc": _safe_float(fam_auc, 0.0, 4),
                     "roc_auc_strategy": auc_strategy,
                 }
+
+            fam_split = summarise_probe_split(win_groups, y_fam.tolist(), n_splits=5, seed=42)
+            fam_base = {
+                "classes": unique_fams,
+                "split_strategy": fam_split["split_strategy"],
+                "n_groups": fam_split["n_groups"],
+                "skipped_folds": fam_split["skipped_folds"],
+            }
+            if fam_split["status"] == "ok":
+                grouped = _fam_metrics(fam_split["folds"])
+                if grouped is not None:
+                    probe_family = dict(
+                        fam_base, status="ok", cv_folds=len(fam_split["folds"]), **grouped
+                    )
+                else:
+                    probe_family = dict(fam_base, status="insufficient_classes")
+            else:
+                probe_family = dict(fam_base, status=fam_split["status"])
+
+            min_cls = min(int((y_fam == i).sum()) for i in range(len(unique_fams)))
+            if min_cls >= 3:
+                n_rand = min(5, min_cls)
+                skf = StratifiedKFold(n_splits=n_rand, shuffle=True, random_state=42)
+                leaky = _fam_metrics([(list(tr), list(te)) for tr, te in skf.split(win_embs, y_fam)])
+                if leaky is not None:
+                    probe_family["leaky_random_cv"] = dict(
+                        leaky, cv_folds=n_rand, split_strategy="random_stratified_kfold"
+                    )
 
         return {
             "symbols": symbols,
@@ -926,6 +1085,10 @@ class DNABERT2Engine:
                 include_profile=False,
             )
             compact_score = {
+                "scoring_method": sc["scoring_method"],
+                "delta_pll_per_bp_window": sc["delta_pll_per_bp_window"],
+                "delta_pll_per_token": sc["delta_pll_per_token"],
+                "delta_pll_core_raw": sc["delta_pll_core_raw"],
                 "delta_pll": sc["delta_pll"],
                 "delta_pll_per_bp": sc["delta_pll_per_bp"],
                 "delta_center_ll": sc["delta_center_ll"],
@@ -955,6 +1118,8 @@ class DNABERT2Engine:
                 "mean_delta_pll": None,
                 "min_delta_pll": None,
                 "mean_delta_pll_per_bp": None,
+                "mean_delta_pll_per_bp_window": None,
+                "min_delta_pll_per_bp_window": None,
                 "mean_local_l2": None,
                 "mean_local_max_l2": None,
                 "bpe_shift_count": 0,
@@ -962,14 +1127,22 @@ class DNABERT2Engine:
                 "snps": [],
             }
 
-        top_impact = min(scored_rows, key=lambda r: r["delta_pll"])
+        # Ranked by the tokenisation-robust headline metric, not the raw core delta.
+        top_impact = min(scored_rows, key=lambda r: r["delta_pll_per_bp_window"])
         return {
             "scored_count": len(scored_rows),
             "total_snps": total_snps,
             "truncated": total_snps > len(scored_rows),
+            "scoring_method": "full_window_masked_pll_per_bp",
             "mean_delta_pll": _safe_float(np.mean([r["delta_pll"] for r in scored_rows]), 0.0, 4),
             "min_delta_pll": _safe_float(min(r["delta_pll"] for r in scored_rows), 0.0, 4),
             "mean_delta_pll_per_bp": _safe_float(np.mean([r["delta_pll_per_bp"] for r in scored_rows]), 0.0, 5),
+            "mean_delta_pll_per_bp_window": _safe_float(
+                np.mean([r["delta_pll_per_bp_window"] for r in scored_rows]), 0.0, 6
+            ),
+            "min_delta_pll_per_bp_window": _safe_float(
+                min(r["delta_pll_per_bp_window"] for r in scored_rows), 0.0, 6
+            ),
             "mean_local_l2": _safe_float(np.mean([r["local_l2_shift"] for r in scored_rows]), 0.0, 4),
             "mean_local_max_l2": _safe_float(np.mean([r["local_max_l2_shift"] for r in scored_rows]), 0.0, 4),
             "bpe_shift_count": sum(1 for r in scored_rows if r["bpe_boundary_shift"]),

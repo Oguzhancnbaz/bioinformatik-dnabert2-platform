@@ -28,24 +28,90 @@ for _cod, _aa in CODON_TO_AA.items():
     AA_TO_CODONS[_aa].append(_cod)
 
 
-def compute_tm_celsius(sequence: str) -> float:
-    """Compute thermodynamic DNA melting temperature (Tm, C) using BioPython Nearest-Neighbor."""
-    clean = "".join(ch for ch in sequence.upper() if ch in "ATGC")
+TM_OLIGO_WINDOW_BP = 40
+
+TM_METHOD_NOTES = {
+    "nearest_neighbor_whole_sequence": (
+        "BioPython Tm_NN over the whole sequence. The nearest-neighbour model is "
+        "parameterised for short oligonucleotides, so this value is a sequence-composition "
+        "index for a multi-kb transcript, not a physical melting temperature. "
+        f"Use tm_nn_40bp for the {TM_OLIGO_WINDOW_BP} bp oligo Tm."
+    ),
+    "wallace_rule": "Wallace rule 2(A+T)+4(G+C); valid only for oligos under 14 bp.",
+    "gc_fraction_fallback": "GC-fraction formula 64.9 + 0.41*GC% - 650/N (Tm_NN unavailable).",
+    "undefined_no_unambiguous_bases": "No A/T/G/C bases present; Tm is undefined.",
+}
+
+
+def _clean_atgc(sequence: str) -> str:
+    """Drop ambiguity codes (N, R, Y, ...) rather than scoring them as bases."""
+    return "".join(ch for ch in sequence.upper() if ch in "ATGC")
+
+
+def compute_tm_annotated(sequence: str) -> Dict[str, Any]:
+    """Melting temperature plus the name of the formula that produced it.
+
+    Tm_NN applied to a whole transcript is reported because downstream outputs
+    have always carried it, but it is labelled, and a median nearest-neighbour Tm
+    over non-overlapping 40 bp windows is reported beside it as the quantity a
+    reader can interpret physically.
+    """
+    clean = _clean_atgc(sequence)
     n = len(clean)
+    out: Dict[str, Any] = {
+        "tm_nn_40bp": None,
+        "tm_nn_40bp_window_bp": TM_OLIGO_WINDOW_BP,
+        "tm_nn_40bp_n_windows": 0,
+    }
+
     if n == 0:
-        return 0.0
+        out.update(tm_c=0.0, tm_method="undefined_no_unambiguous_bases")
+        out["tm_method_note"] = TM_METHOD_NOTES[out["tm_method"]]
+        return out
+
     if n < 14:
         at = clean.count("A") + clean.count("T")
         gc = clean.count("G") + clean.count("C")
-        return float(2 * at + 4 * gc)
+        out.update(tm_c=round(float(2 * at + 4 * gc), 2), tm_method="wallace_rule")
+        out["tm_method_note"] = TM_METHOD_NOTES[out["tm_method"]]
+        return out
+
     try:
-        return float(MeltingTemp.Tm_NN(Seq(clean)))
+        out.update(
+            tm_c=round(float(MeltingTemp.Tm_NN(Seq(clean))), 2),
+            tm_method="nearest_neighbor_whole_sequence",
+        )
     except Exception:
+        gc_pct = (clean.count("G") + clean.count("C")) / n * 100.0
+        out.update(
+            tm_c=round(64.9 + 0.41 * gc_pct - (650.0 / n), 2),
+            tm_method="gc_fraction_fallback",
+        )
+    out["tm_method_note"] = TM_METHOD_NOTES[out["tm_method"]]
+
+    window_tms: List[float] = []
+    for start in range(0, n - TM_OLIGO_WINDOW_BP + 1, TM_OLIGO_WINDOW_BP):
         try:
-            return float(MeltingTemp.Tm_GC(Seq(clean)))
+            window_tms.append(float(MeltingTemp.Tm_NN(Seq(clean[start : start + TM_OLIGO_WINDOW_BP]))))
         except Exception:
-            gc_pct = (clean.count("G") + clean.count("C")) / n * 100.0
-            return 64.9 + 0.41 * gc_pct - (650.0 / n)
+            continue
+    if window_tms:
+        window_tms.sort()
+        mid = len(window_tms) // 2
+        median = (
+            window_tms[mid]
+            if len(window_tms) % 2
+            else (window_tms[mid - 1] + window_tms[mid]) / 2.0
+        )
+        out["tm_nn_40bp"] = round(median, 2)
+        out["tm_nn_40bp_n_windows"] = len(window_tms)
+
+    return out
+
+
+def compute_tm_celsius(sequence: str) -> float:
+    """Melting temperature value only; see compute_tm_annotated for the method label."""
+    return compute_tm_annotated(sequence)["tm_c"]
 
 
 def compute_mw_kda(sequence: str) -> float:
@@ -131,7 +197,7 @@ def compute_base_biophysics(sequence: str) -> Dict[str, Any]:
         "at_skew": round(at_skew, 4),
         "h_bonds": h_bonds,
         "h_bonds_per_bp": round(h_bonds / denom, 3) if length else 0.0,
-        "tm_c": round(compute_tm_celsius(upper), 2),
+        **compute_tm_annotated(upper),
         "mw_kda": round(compute_mw_kda(upper), 2),
         "cpg_oe": round(compute_cpg_oe(upper), 3),
         "entropy_1mer": round(compute_shannon_entropy(upper, 1), 3),

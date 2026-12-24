@@ -160,7 +160,7 @@ def generate_markdown_report(bundle: Dict[str, Any], out_path: Path) -> Path:
         longest_utr3 = max(genes, key=lambda g: g["regions"]["utr3"]["length"])
 
         lines.extend([
-            "| Gen | Erişim Kodu | Kromozom | Uzunluk (bp) | CDS (bp / aa) | Ekzon | GC% | CDS GC% | GC3% | Tm (°C) | CpG O/E | 3-mer Entropi |",
+            "| Gen | Erişim Kodu | Kromozom | Uzunluk (bp) | CDS (bp / aa) | Ekzon | GC% | CDS GC% | GC3% | Tm-NN indeksi (°C)[^tm] | CpG O/E | 3-mer Entropi |",
             "| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
         ])
         for g in genes:
@@ -173,6 +173,15 @@ def generate_markdown_report(bundle: Dict[str, Any], out_path: Path) -> Path:
                 f"%{b['gc_pct']:.2f} | %{cb['gc_pct']:.2f} | %{cu['gc3_pct']:.2f} | "
                 f"{b['tm_c']:.2f} | {b['cpg_oe']:.3f} | {b['entropy_3mer']:.3f} |"
             )
+
+        lines.extend([
+            "",
+            "[^tm]: Nearest-neighbor (NN) modeli kısa oligonükleotidler için parametrelendirilmiştir. "
+            "Çok-kilobaz bir transkripte uygulandığında elde edilen değer fiziksel bir erime sıcaklığı "
+            "değil, bir dizi-bileşim indeksidir; bu nedenle burada **Tm-NN indeksi** olarak adlandırılır. "
+            "Fiziksel olarak yorumlanabilir büyüklük, çakışmayan 40 bp pencereler üzerinden hesaplanan "
+            "NN Tm medyanıdır (`tm_nn_40bp`) ve `gen_ozet_tablosu.csv` dosyasında raporlanır.",
+        ])
 
         # Dynamic biological insights (no hardcoded gene assumptions if custom panel is used)
         if "INS" in gene_by_sym and ("HBB" in gene_by_sym or "HBD" in gene_by_sym):
@@ -203,7 +212,7 @@ def generate_markdown_report(bundle: Dict[str, Any], out_path: Path) -> Path:
         lines.extend([
             "",
             "### Biyolojik Yorumlar",
-            f"- **GC ve Kodon Tercihi (GC3%):** Panelde en yüksek GC içeriği **`{highest_gc['symbol']}`** geninde (**%{highest_gc['biophysics']['gc_pct']:.2f}**, CDS GC3=**%{highest_gc['codon_usage']['gc3_pct']:.2f}**, Tm=**{highest_gc['biophysics']['tm_c']:.2f} °C**), en düşük GC içeriği ise **`{lowest_gc['symbol']}`** geninde (**%{lowest_gc['biophysics']['gc_pct']:.2f}**) ölçülmüştür.{gc_extra}",
+            f"- **GC ve Kodon Tercihi (GC3%):** Panelde en yüksek GC içeriği **`{highest_gc['symbol']}`** geninde (**%{highest_gc['biophysics']['gc_pct']:.2f}**, CDS GC3=**%{highest_gc['codon_usage']['gc3_pct']:.2f}**, Tm-NN indeksi=**{highest_gc['biophysics']['tm_c']:.2f} °C**, 40 bp oligo Tm medyanı=**{highest_gc['biophysics']['tm_nn_40bp']} °C**), en düşük GC içeriği ise **`{lowest_gc['symbol']}`** geninde (**%{lowest_gc['biophysics']['gc_pct']:.2f}**) ölçülmüştür.{gc_extra}",
             f"- **Düzenleyici UTR Mimarisi:** {utr_note}",
         ])
     else:
@@ -240,7 +249,7 @@ def generate_markdown_report(bundle: Dict[str, Any], out_path: Path) -> Path:
     probe = manifold.get("linear_probe_cds_vs_utr", {})
     if probe.get("status") == "ok":
         lines.append(
-            f"- **Dondurulmuş DNABERT-2 Lineer Prob (CDS vs UTR, {probe.get('cv_folds', 5)}-Kat CV):** "
+            f"- **Dondurulmuş DNABERT-2 Lineer Prob (CDS vs UTR, {probe.get('cv_folds', 5)}-Kat, {probe.get('split_strategy', 'bilinmiyor')}):** "
             f"Hiçbir ağırlık güncellenmeden yalnızca 768-boyutlu embedding'ler üzerinde "
             f"**Accuracy = {probe['accuracy']:.3f}**, **Macro-F1 = {probe['macro_f1']:.3f}**, "
             f"**MCC = {probe['mcc']:.3f}**, **ROC-AUC = {probe['roc_auc']:.3f}** elde edilmiştir "
@@ -255,7 +264,7 @@ def generate_markdown_report(bundle: Dict[str, Any], out_path: Path) -> Path:
         )
         cls_txt = " / ".join(fam_probe.get("classes", [])) or "Gen Aileleri"
         lines.append(
-            f"- **Gen Ailesi Ayrımı Probu ({fam_probe.get('cv_folds', 4)}-Kat CV):** {cls_txt} ayrımında "
+            f"- **Gen Ailesi Ayrımı Probu ({fam_probe.get('cv_folds', 4)}-Kat, {fam_probe.get('split_strategy', 'bilinmiyor')}):** {cls_txt} ayrımında "
             f"**Accuracy = {fam_probe['accuracy']:.3f}**, **Macro-F1 = {fam_probe['macro_f1']:.3f}**, "
             f"**MCC = {fam_probe['mcc']:.3f}**{fam_auc_txt} ölçülmüştür."
         )
@@ -418,14 +427,112 @@ def generate_markdown_report(bundle: Dict[str, Any], out_path: Path) -> Path:
     else:
         lines.append("*Bu çalıştırmada çiftli hizalama verisi üretilmedi.*")
 
+    # Section 6 — the methodology audit: what the fix cost and what the scores are worth
+    disc = bundle.get("variant_discrimination") or {}
+    leaky = (probe or {}).get("leaky_random_cv") or {}
+    lines.extend(["", "---", "", "## 6. Metot Doğrulama ve Bilinen Sınırlar", ""])
+
+    if probe.get("status") == "ok" and leaky.get("status") == "ok":
+        lines.extend([
+            "### 6.1 Sızıntı Düzeltmesi: Rastgele Kat vs Gen Dışarıda-Bırakmalı CV",
+            "",
+            "Kayan pencereler `128 bp` genişlik / `40 bp` adımla üretilir, yani komşu pencereler "
+            "`88 bp` örtüşür. Rastgele bölündüklerinde aynı transkriptin neredeyse aynı parçaları "
+            "hem eğitimde hem testte yer alır ve metrikler şişer. Aşağıdaki tablo bu farkı gösterir.",
+            "",
+            "| Metrik | Rastgele kat (sızıntılı) | Gen dışarıda-bırakmalı | Fark |",
+            "| :--- | :---: | :---: | :---: |",
+        ])
+        for key, label in (("accuracy", "Accuracy"), ("macro_f1", "Macro-F1"),
+                           ("mcc", "MCC"), ("roc_auc", "ROC-AUC")):
+            lv, hv = float(leaky[key]), float(probe[key])
+            lines.append(f"| **{label}** | {lv:.3f} | {hv:.3f} | {hv - lv:+.3f} |")
+        lines.extend([
+            "",
+            f"Bölme stratejisi: `{probe.get('split_strategy', 'bilinmiyor')}` — "
+            f"`{probe.get('n_groups', '?')}` gen, `{probe.get('cv_folds', '?')}` kat, "
+            f"`{probe.get('skipped_folds', 0)}` kat atlandı "
+            f"(n = `{probe.get('n_samples', '?')}` pencere).",
+            "",
+        ])
+
+    if disc.get("status") == "ok" and disc.get("metrics_ranked"):
+        ranked = disc["metrics_ranked"]
+        best = disc["metrics"][ranked[0]]
+        lines.extend([
+            "### 6.2 Varyant Skorlarının Ayrım Gücü",
+            "",
+            f"In-silico mutagenez taramasında `{disc.get('n_records', 0)}` varyant üretildi "
+            f"(patojenik: {', '.join(disc.get('positive_classes', []))} vs "
+            f"{', '.join(disc.get('negative_classes', []))}). Her skor yalnızca tanımlı olduğu "
+            "varyantlar üzerinde ölçülür — ΔPLL ailesi MLM çekirdek penceresiyle sınırlıdır — "
+            "bu yüzden satırların `n` sütunu farklıdır. ROC-AUC = 0.5 şans düzeyidir.",
+            "",
+            "| Metrik | Yön | ROC-AUC | n (patojenik / eşanlamlı) | Mann-Whitney U | p |",
+            "| :--- | :--- | :---: | :---: | :---: | :---: |",
+        ])
+        for name in ranked:
+            m = disc["metrics"][name]
+            direction = "yüksek = patojenik" if m["direction"] == "higher_is_pathogenic" else "düşük = patojenik"
+            pv = m.get("mann_whitney_p")
+            p_txt = "n/a" if pv is None else (f"{pv:.2e}" if pv < 1e-3 else f"{pv:.3f}")
+            u_txt = "n/a" if m.get("mann_whitney_u") is None else f"{float(m['mann_whitney_u']):.1f}"
+            n_pos, n_neg = m.get("n_positive"), m.get("n_negative")
+            n_txt = "n/a" if n_pos is None or n_neg is None else \
+                f"{int(n_pos) + int(n_neg)} ({int(n_pos)} / {int(n_neg)})"
+            lines.append(
+                f"| `{name}` | {direction} | **{float(m['roc_auc']):.3f}** | {n_txt} | {u_txt} | {p_txt} |"
+            )
+        lines.extend([
+            "",
+            f"En güçlü ayrım `{ranked[0]}` metriğindedir (ROC-AUC = **{float(best['roc_auc']):.3f}**). "
+            "Tokenizasyondan bağımsız hale getirilmiş `delta_pll_per_bp_window` ile eski, "
+            "karşılaştırılamaz `delta_pll_core_raw` değeri birlikte raporlanır; ikincisi yalnızca "
+            "tanısal amaçlıdır ve manşet olarak kullanılmaz.",
+            "",
+        ])
+
+    lines.extend(["### 6.3 Sınırlar", ""])
+    limits = []
+    if probe.get("n_groups"):
+        limits.append(
+            f"Panel `{probe['n_groups']}` genden oluşur; gen dışarıda-bırakmalı çapraz "
+            "doğrulamanın istatistiksel gücü bu sayıyla sınırlıdır."
+        )
+    if probe.get("skipped_folds"):
+        limits.append(
+            f"`{probe['skipped_folds']}` kat, eğitim ya da test tarafında tek sınıf kaldığı için atlandı."
+        )
+    lora_b = bundle.get("lora_benchmark") or {}
+    if lora_b.get("test_genes"):
+        limits.append(
+            f"LoRA bölmesi gen-ayrıktır (`{lora_b.get('split_strategy', 'group_shuffle_by_gene')}`): "
+            f"test = `{', '.join(lora_b['test_genes'])}`, "
+            f"doğrulama = `{', '.join(lora_b.get('val_genes', [])) or 'yok'}`. Doğrulama kümesi küçüktür."
+        )
+    clin = disc.get("clinical") or {}
+    if clin.get("status") and clin["status"] != "ok":
+        limits.append(
+            f"Klinik varyant paneli için ayrım istatistiği hesaplanamadı (`{clin['status']}`): "
+            "eşanlamlı kontrol sayısı sınıf başına üçün altındadır."
+        )
+    limits.append(
+        "`Tm-NN indeksi` çok-kilobaz transkriptlere uygulanan nearest-neighbor değeridir ve "
+        "fiziksel bir erime sıcaklığı değildir; yorumlanabilir büyüklük `tm_nn_40bp` sütunudur."
+    )
+    limits.append(
+        "Tüm skorlar sıfır-atış temel çizgileridir; klinik karar desteği olarak kullanılamaz."
+    )
+    lines.extend([f"- {l}" for l in limits])
+
     lines.extend([
         "",
         "---",
         "",
-        "## 6. Üretilen Çıktılar",
+        "## 7. Üretilen Çıktılar",
         "",
         "- **İnteraktif 3B Web Çalışma Ortamı:** `results/genomik_dashboard.html`",
-        "- **Yüksek Çözünürlüklü (300 DPI) Grafikler:** `results/figures/01_*.png` – `05_*.png`",
+        "- **Yüksek Çözünürlüklü (300 DPI) Grafikler:** `results/figures/01_*.png` – `06_*.png`",
         "- **Yapısal Veri Tabloları:** `results/tables/*.csv` ve tam JSON çıktısı `results/analysis_bundle.json`",
         "- **Akademik LaTeX / PDF Raporu:** `results/bilimsel_rapor.tex` ve `results/bilimsel_rapor.pdf`",
         "",
@@ -485,7 +592,7 @@ def generate_latex_and_pdf_report(
 \\caption{{NCBI RefSeq GenBank gen paneli biyofizik ve transkript mimarisi özeti.}}
 \\end{{table}}
 \\begin{{itemize}}
-  \\item \\textbf{{GC ve Kodon Tercihi:}} En yüksek GC oranı \\textbf{{{_tex_escape(highest_gc['symbol'])}}} (\\%{highest_gc['biophysics']['gc_pct']:.2f}, GC3=\\%{highest_gc['codon_usage']['gc3_pct']:.1f}, $T_m$={highest_gc['biophysics']['tm_c']:.1f}$^\\circ$C), en düşük GC oranı \\textbf{{{_tex_escape(lowest_gc['symbol'])}}} (\\%{lowest_gc['biophysics']['gc_pct']:.2f}) genindedir; en yüksek CpG korunumu \\textbf{{{_tex_escape(highest_cpg['symbol'])}}} (CpG O/E={highest_cpg['biophysics']['cpg_oe']:.3f}) geninde ölçülmüştür.
+  \\item \\textbf{{GC ve Kodon Tercihi:}} En yüksek GC oranı \\textbf{{{_tex_escape(highest_gc['symbol'])}}} (\\%{highest_gc['biophysics']['gc_pct']:.2f}, GC3=\\%{highest_gc['codon_usage']['gc3_pct']:.1f}, $T_m^{{NN}}$ indeksi={highest_gc['biophysics']['tm_c']:.1f}$^\\circ$C, 40\\,bp oligo medyani={highest_gc['biophysics']['tm_nn_40bp']}$^\\circ$C), en düşük GC oranı \\textbf{{{_tex_escape(lowest_gc['symbol'])}}} (\\%{lowest_gc['biophysics']['gc_pct']:.2f}) genindedir; en yüksek CpG korunumu \\textbf{{{_tex_escape(highest_cpg['symbol'])}}} (CpG O/E={highest_cpg['biophysics']['cpg_oe']:.3f}) geninde ölçülmüştür.
   \\item \\textbf{{Transkript Mimarisi:}} En uzun transkript \\textbf{{{_tex_escape(longest_gene['symbol'])}}} ({longest_gene['biophysics']['length']} bp, {longest_gene['exon_count']} ekzon, 3' UTR={longest_gene['regions']['utr3']['length']} bp) olup uzun 3' UTR bölgeleri transkripsiyon sonrası düzenlenme potansiyelini yansıtır.
 \\end{{itemize}}"""
     else:
@@ -591,7 +698,7 @@ def generate_latex_and_pdf_report(
 
     if probe.get("status") == "ok":
         manifold_items_tex.append(
-            f"\\item \\textbf{{Dondurulmuş DNABERT-2 Lineer Prob (CDS vs UTR, {probe.get('cv_folds', 5)}-Kat CV):}} "
+            f"\\item \\textbf{{Dondurulmuş DNABERT-2 Lineer Prob (CDS vs UTR, {probe.get('cv_folds', 5)}-Kat, gen dışarıda-bırakmalı):}} "
             f"Accuracy={probe['accuracy']:.3f}, Macro-F1={probe['macro_f1']:.3f}, MCC={probe['mcc']:.3f}, "
             f"ROC-AUC={probe['roc_auc']:.3f} ($n={probe['n_samples']}$, CDS={probe['n_cds']}, UTR={probe['n_utr']})."
         )
@@ -604,7 +711,7 @@ def generate_latex_and_pdf_report(
             if _is_finite_num(fam_probe.get("roc_auc")) else ""
         )
         manifold_items_tex.append(
-            f"\\item \\textbf{{Gen Ailesi Ayrımı Probu ({fam_probe.get('cv_folds', 4)}-Kat CV):}} "
+            f"\\item \\textbf{{Gen Ailesi Ayrımı Probu ({fam_probe.get('cv_folds', 4)}-Kat, gen dışarıda-bırakmalı):}} "
             f"Accuracy={fam_probe['accuracy']:.3f}, Macro-F1={fam_probe['macro_f1']:.3f}, "
             f"MCC={fam_probe['mcc']:.3f}{fam_auc_tex}."
         )
@@ -678,6 +785,57 @@ def generate_latex_and_pdf_report(
     else:
         aln_section_tex = "Bu çalıştırmada çiftli hizalama verisi üretilmedi."
 
+    # Section: method validation — the leakage fix and what the scores are worth
+    disc_tex = bundle.get("variant_discrimination") or {}
+    leaky_tex = (probe or {}).get("leaky_random_cv") or {}
+    method_items_tex = []
+    if probe.get("status") == "ok" and leaky_tex.get("status") == "ok":
+        deltas = ", ".join(
+            f"{lbl}: {float(leaky_tex[k]):.3f} $\\rightarrow$ {float(probe[k]):.3f} "
+            f"({float(probe[k]) - float(leaky_tex[k]):+.3f})"
+            for k, lbl in (("accuracy", "Accuracy"), ("macro_f1", "Macro-F1"),
+                           ("mcc", "MCC"), ("roc_auc", "ROC-AUC"))
+        )
+        method_items_tex.append(
+            "\\item \\textbf{Sızıntı Düzeltmesi:} Kayan pencereler 128\\,bp / 40\\,bp adımla üretildiği için "
+            "komşu pencereler 88\\,bp örtüşür; rastgele bölme aynı transkripti hem eğitime hem teste koyar. "
+            "Rastgele kat $\\rightarrow$ gen dışarıda-bırakmalı geçişinde " + deltas + ". Bölme stratejisi: "
+            f"\\texttt{{{_tex_escape(str(probe.get('split_strategy', 'bilinmiyor')))}}}, "
+            f"{probe.get('n_groups', '?')} gen, {probe.get('skipped_folds', 0)} kat atlandı."
+        )
+    if disc_tex.get("status") == "ok" and disc_tex.get("metrics_ranked"):
+        ranked_tex = disc_tex["metrics_ranked"]
+
+        def _n_tex(entry: Dict[str, Any]) -> str:
+            n_p, n_n = entry.get("n_positive"), entry.get("n_negative")
+            return "" if n_p is None or n_n is None else f" ($n={int(n_p) + int(n_n)}$)"
+
+        listed = "; ".join(
+            f"\\texttt{{{_tex_escape(n)}}} AUC={float(disc_tex['metrics'][n]['roc_auc']):.3f}"
+            f"{_n_tex(disc_tex['metrics'][n])}"
+            for n in ranked_tex
+        )
+        method_items_tex.append(
+            f"\\item \\textbf{{Varyant Skorlarının Ayrım Gücü:}} ISM taraması {disc_tex.get('n_records', 0)} "
+            "varyant üretti; her skor yalnızca tanımlı olduğu varyantlar üzerinde ölçülür "
+            "($\\Delta$PLL ailesi MLM çekirdek penceresiyle sınırlıdır), bu yüzden $n$ "
+            "skordan skora değişir: "
+            f"{listed}. ROC-AUC $=0.5$ şans düzeyidir."
+        )
+    clin_tex = disc_tex.get("clinical") or {}
+    if clin_tex.get("status") and clin_tex["status"] != "ok":
+        method_items_tex.append(
+            "\\item \\textbf{Sınır:} Klinik varyant paneli için ayrım istatistiği hesaplanamadı "
+            f"(\\texttt{{{_tex_escape(str(clin_tex['status']))}}}): eşanlamlı kontrol sayısı sınıf başına üçün altındadır."
+        )
+    method_items_tex.append(
+        "\\item \\textbf{Sınır:} $T_m^{NN}$ indeksi çok-kilobaz transkriptlere uygulanan nearest-neighbor "
+        "değeridir, fiziksel bir erime sıcaklığı değildir; yorumlanabilir büyüklük 40\\,bp oligo medyanıdır."
+    )
+    method_items_tex.append(
+        "\\item \\textbf{Sınır:} Tüm skorlar sıfır-atış temel çizgileridir; klinik karar desteği değildir."
+    )
+
     # Section 5: Figures (dynamic captions)
     ism_cap_part = (
         f" ve {_tex_escape(ism['gene'])} In-Silico Doygunluk Mutagenezi (ISM)"
@@ -689,6 +847,7 @@ def generate_latex_and_pdf_report(
         ("03_klinik_varyant_ve_ism_haritasi.png", f"Klinik Varyant Sıfır-Atış MLM $\\Delta$PLL Skorlaması{ism_cap_part}"),
         ("04_ikili_hizalama_ve_3d_sarmal.png", "3B Çift Sarmal Varyant Haritası ve Evrimsel Paralog / İki Birey Hizalama Karşılaştırması"),
         ("05_kodon_rscu_ve_lora_egitim.png", "Kodon Kullanım Eğilimi (RSCU) ve PEFT LoRA İnce Ayar Dinamikleri"),
+        ("06_metot_dogrulama.png", "Metot Doğrulama: Rastgele Kat vs Gen Dışarıda-Bırakmalı Çapraz Doğrulama, Varyant Skorlarının Ayrım Gücü ve Koşunun Bilinen Sınırları"),
     ]
 
     fig_blocks = []
@@ -744,6 +903,11 @@ Bu rapor, NCBI RefSeq GenBank kayıtları üzerinde klasik BioPython biyofizik/h
 
 \\section{{Çiftli Hizalama, Evrimsel Mesafe ve İki Birey Karşılaştırması}}
 {aln_section_tex}
+
+\\section{{Metot Doğrulama ve Bilinen Sınırlar}}
+\\begin{{itemize}}
+  {chr(10).join('  ' + it for it in method_items_tex)}
+\\end{{itemize}}
 
 \\clearpage
 \\section{{Görselleştirmeler}}

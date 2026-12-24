@@ -62,6 +62,7 @@ def _compact_bundle_for_web(bundle: Dict[str, Any]) -> Dict[str, Any]:
         "ism": bundle.get("ism"),
         "alignments": bundle.get("alignments", {}),
         "lora_benchmark": bundle.get("lora_benchmark", {}),
+        "variant_discrimination": bundle.get("variant_discrimination", {}),
     })
 
 
@@ -316,6 +317,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <button class="tab-btn" data-tab="tab-variants">2. Klinik Varyantlar &amp; ISM Mutagenez</button>
     <button class="tab-btn" data-tab="tab-manifold">3. DNABERT-2 Manifold &amp; PEFT LoRA</button>
     <button class="tab-btn" data-tab="tab-align">4. Çiftli Hizalama &amp; İki Birey</button>
+    <button class="tab-btn" data-tab="tab-method">5. Metot Doğrulama</button>
   </div>
 
   <!-- TAB 1: 3D HELIX & GENE ARCHITECTURE -->
@@ -538,6 +540,45 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
     </div>
   </section>
+
+  <section id="tab-method" class="panel">
+    <div class="grid-2">
+      <div class="card">
+        <h2>Sızıntı Düzeltmesi: Rastgele Kat vs Gen Dışarıda-Bırakmalı CV</h2>
+        <div class="card-desc">
+          Kayan pencereler 128 bp / 40 bp adımla üretilir, yani komşu pencereler 88 bp örtüşür.
+          Rastgele bölündüklerinde aynı transkriptin neredeyse aynı parçaları hem eğitimde hem
+          testte yer alır. Aşağıdaki fark, bu sızıntının şişirdiği kadarıdır.
+        </div>
+        <div id="methodProbeEmpty" class="empty-state" style="display:none;">Bu çalıştırmada prob karşılaştırması üretilmedi.</div>
+        <table id="methodProbeTable">
+          <thead><tr><th>Metrik</th><th>Rastgele kat (sızıntılı)</th><th>Gen dışarıda-bırakmalı</th><th>Fark</th></tr></thead>
+          <tbody id="methodProbeBody"></tbody>
+        </table>
+        <div class="tooltip-bar" id="methodProbeNote" style="margin-top:10px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>Varyant Skorlarının Ayrım Gücü</h2>
+        <div class="card-desc">
+          Her skorun, in-silico mutagenez taramasındaki patojenik (Missense/Nonsense) varyantları
+          eşanlamlı olanlardan ayırma gücü. ROC-AUC = 0.5 şans düzeyidir.
+        </div>
+        <div id="methodDiscEmpty" class="empty-state" style="display:none;">Ayrım analizi için her iki sınıftan yeterli varyant yok.</div>
+        <table id="methodDiscTable">
+          <thead><tr><th>Metrik</th><th>Yön</th><th>ROC-AUC</th><th>n</th><th>Mann-Whitney p</th></tr></thead>
+          <tbody id="methodDiscBody"></tbody>
+        </table>
+        <div class="tooltip-bar" id="methodDiscNote" style="margin-top:10px;"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px;">
+      <h2>Bu Koşunun Bilinen Sınırları</h2>
+      <div class="card-desc">Sonuçları okurken geçerli olan kısıtlar; gizlenmek yerine burada listelenir.</div>
+      <ul id="methodLimits" style="margin:10px 0 0;padding-left:20px;line-height:1.75;font-size:13px;"></ul>
+    </div>
+  </section>
 </div>
 
 <script>
@@ -624,6 +665,96 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
     else stopHelixLoop();
   });
 });
+
+// =========================================================================
+// TAB 5: Method Validation — what the leakage fix cost and what the scores are worth
+// =========================================================================
+(function renderMethodValidation() {
+  const METRIC_LABELS = { accuracy: "Accuracy", macro_f1: "Macro-F1", mcc: "MCC", roc_auc: "ROC-AUC" };
+  const probe = manifold.linear_probe_cds_vs_utr || {};
+  const leaky = probe.leaky_random_cv || {};
+  const probeBody = document.getElementById("methodProbeBody");
+  const probeNote = document.getElementById("methodProbeNote");
+
+  if (probe.status === "ok" && leaky.status === "ok") {
+    probeBody.innerHTML = Object.keys(METRIC_LABELS).map(k => {
+      const lv = Number(leaky[k]);
+      const hv = Number(probe[k]);
+      const diff = hv - lv;
+      const col = diff < -0.001 ? "var(--coral)" : (diff > 0.001 ? "var(--emerald)" : "var(--muted)");
+      return `<tr>
+        <td><b>${METRIC_LABELS[k]}</b></td>
+        <td style="color:var(--coral);font-weight:700;">${lv.toFixed(3)}</td>
+        <td style="color:var(--cyan);font-weight:700;">${hv.toFixed(3)}</td>
+        <td style="color:${col};font-weight:700;">${diff >= 0 ? "+" : ""}${diff.toFixed(3)}</td>
+      </tr>`;
+    }).join("");
+    probeNote.textContent =
+      `Bölme stratejisi: ${probe.split_strategy || "bilinmiyor"} — ${probe.n_groups || "?"} gen, ` +
+      `${probe.cv_folds || "?"} kat, ${probe.skipped_folds || 0} kat atlandı. ` +
+      `Değerlendirilen pencere sayısı: ${probe.n_samples || "?"}.`;
+  } else {
+    document.getElementById("methodProbeTable").style.display = "none";
+    document.getElementById("methodProbeEmpty").style.display = "";
+    probeNote.textContent = "";
+  }
+
+  const disc = DATA.variant_discrimination || {};
+  const ranked = disc.metrics_ranked || [];
+  const discBody = document.getElementById("methodDiscBody");
+  const discNote = document.getElementById("methodDiscNote");
+
+  if (disc.status === "ok" && ranked.length) {
+    discBody.innerHTML = ranked.map(name => {
+      const m = disc.metrics[name];
+      const auc = Number(m.roc_auc);
+      const col = auc >= 0.6 ? "var(--emerald)" : (auc >= 0.5 ? "var(--amber)" : "var(--coral)");
+      const dir = m.direction === "higher_is_pathogenic" ? "yüksek = patojenik" : "düşük = patojenik";
+      const pv = m.mann_whitney_p;
+      const pTxt = (pv === null || pv === undefined) ? "n/a" : (pv < 0.001 ? pv.toExponential(1) : Number(pv).toFixed(3));
+      const nTxt = (m.n_positive === null || m.n_positive === undefined || m.n_negative === null || m.n_negative === undefined)
+        ? "n/a"
+        : `${m.n_positive + m.n_negative} <span style="color:var(--muted);">(${m.n_positive}/${m.n_negative})</span>`;
+      return `<tr>
+        <td><code>${name}</code></td>
+        <td style="color:var(--muted);">${dir}</td>
+        <td style="color:${col};font-weight:700;">${auc.toFixed(3)}</td>
+        <td>${nTxt}</td>
+        <td style="color:${pv !== null && pv !== undefined && pv < 0.05 ? "var(--emerald)" : "var(--muted)"};">${pTxt}</td>
+      </tr>`;
+    }).join("");
+    const best = disc.metrics[ranked[0]];
+    discNote.textContent =
+      `Kaynak: ISM taraması (${disc.n_records} varyant üretildi). Her skor yalnızca tanımlı olduğu ` +
+      `varyantlar üzerinde ölçülür — ΔPLL ailesi MLM çekirdek penceresiyle sınırlıdır — bu yüzden ` +
+      `n sütunu satırdan satıra değişir (patojenik/eşanlamlı). ` +
+      `En iyi skor: ${ranked[0]} (ROC-AUC=${Number(best.roc_auc).toFixed(3)}).`;
+  } else {
+    document.getElementById("methodDiscTable").style.display = "none";
+    document.getElementById("methodDiscEmpty").style.display = "";
+    discNote.textContent = "";
+  }
+
+  const limits = [];
+  if (probe.n_groups) {
+    limits.push(`Panel <b>${probe.n_groups}</b> genden oluşur; gen dışarıda-bırakmalı çapraz doğrulamanın istatistiksel gücü bu sayıyla sınırlıdır.`);
+  }
+  if (probe.skipped_folds) {
+    limits.push(`<b>${probe.skipped_folds}</b> kat, eğitim ya da test tarafında tek sınıf kaldığı için atlandı.`);
+  }
+  if (lora && lora.test_genes && lora.test_genes.length) {
+    limits.push(`LoRA bölmesi gen-ayrıktır: test = <code>${lora.test_genes.join(", ")}</code>, doğrulama = <code>${(lora.val_genes || []).join(", ") || "yok"}</code>. Doğrulama kümesi küçüktür.`);
+  }
+  const clin = disc.clinical || {};
+  if (clin.status && clin.status !== "ok") {
+    limits.push(`Klinik varyant paneli için ayrım istatistiği hesaplanamadı (<code>${clin.status}</code>): eşanlamlı kontrol sayısı sınıf başına 3'ün altında.`);
+  }
+  if (disc.status === "ok" && ranked.length) {
+    limits.push(`En güçlü skor bile ROC-AUC=${Number(disc.metrics[ranked[0]].roc_auc).toFixed(3)} düzeyindedir; bu bir sıfır-atış temel çizgisidir, klinik karar desteği değildir.`);
+  }
+  if (!limits.length) limits.push("Bu çalıştırma için kayıtlı bir sınırlama bulunamadı.");
+  document.getElementById("methodLimits").innerHTML = limits.map(l => `<li>${l}</li>`).join("");
+})();
 
 // =========================================================================
 // TAB 1: Interactive 3D Helix (Window Slider, Click-to-Pin, Reset, Codons)
@@ -955,7 +1086,7 @@ function renderGeneInfo() {
     ["Uzunluk", `${b.length.toLocaleString()} bp`],
     ["Protein / Ekzon", `${g.protein_length} aa • ${g.exon_count} ekzon`],
     ["GC% / CDS / GC3%", `%${fmt(b.gc_pct, 1)} / %${fmt(g.cds_biophysics.gc_pct, 1)} / %${fmt(g.codon_usage.gc3_pct, 1)}`],
-    ["Erime (Tm) / MW", `${fmt(b.tm_c, 1)} °C • ${fmt(b.mw_kda, 0)} kDa`],
+    ["Tm-NN indeksi / 40bp oligo Tm / MW", `${fmt(b.tm_c, 1)} °C • ${fmt(b.tm_nn_40bp, 1)} °C • ${fmt(b.mw_kda, 0)} kDa`],
     ["CpG O/E / Entropi", `${fmt(b.cpg_oe, 3)} • ${fmt(b.entropy_3mer, 2)} bit`],
     tokInfo
       ? ["H-Bağı / BPE Token", `${b.h_bonds.toLocaleString()} • ${tokInfo.cds_tokens} CDS tok`]
@@ -2041,7 +2172,7 @@ function renderAlignment() {
   const bioRows = [
     ["Uzunluk (bp)", s1.length, s2.length, 0, ""],
     ["GC Oranı (%)", s1.gc_pct, s2.gc_pct, 2, "%"],
-    ["Erime Sıcaklığı Tm (°C)", s1.tm_c, s2.tm_c, 2, "°C"],
+    ["Tm-NN indeksi (°C)", s1.tm_c, s2.tm_c, 2, "°C"],
     ["Moleküler Ağırlık (kDa)", s1.mw_kda, s2.mw_kda, 2, " kDa"],
     ["Hidrojen Bağı", s1.h_bonds, s2.h_bonds, 0, ""],
     ["CpG O/E", s1.cpg_oe, s2.cpg_oe, 3, ""],

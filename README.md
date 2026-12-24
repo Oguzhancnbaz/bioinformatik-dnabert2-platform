@@ -9,7 +9,8 @@
 [![DNABERT-2](https://img.shields.io/badge/Model-DNABERT--2--117M-00E5FF)](#öne-çıkan-bilimsel-bulgular)
 [![PEFT LoRA](https://img.shields.io/badge/Fine--Tuning-PEFT%20LoRA%20(%250.389)-A78BFA)](#öne-çıkan-bilimsel-bulgular)
 [![BioPython](https://img.shields.io/badge/Genomics-BioPython%20RefSeq-34D399)](#proje-ne-yapar)
-[![Tests](https://img.shields.io/badge/Tests-13%2F13%20Passing%20(0%20Warnings)-D2FF00)](#testler--doğrulama)
+[![Tests](https://img.shields.io/badge/Tests-51%2F51%20Passing%20(0%20Warnings)-D2FF00)](#testler--doğrulama)
+[![Split](https://img.shields.io/badge/Validation-Gene--Held--Out%20CV-F59E0B)](#bilimsel--metodolojik-not)
 
 *An end-to-end computational genomics platform uniting NCBI RefSeq GenBank biophysics & pairwise variant alignment with GPU-accelerated DNABERT-2 (117M) zero-shot MLM scoring, In-Silico Saturation Mutagenesis, PEFT LoRA fine-tuning, a zero-dependency interactive 3D DNA workbench, and automated LaTeX/PDF scientific reporting.*
 
@@ -42,12 +43,13 @@ Bu platform, **NCBI RefSeq GenBank** kayıtlarını ve/veya **iki farklı bireye
 | :--- | :--- | :--- |
 | **6 Gen RefSeq Paneli** | `TP53`, `CDKN1A`, `HBB`, `HBD`, `HBA1`, `INS` | p53 tümör baskılayıcı yolağı, yakın/uzak globin paralogları ve yüksek-GC endokrin kontrol |
 | **Evrimsel Kümeleme (CDS Cos)** | **`TP53–CDKN1A: 0.968`** · **`HBB–HBD: 0.967`** · `HBB–HBA1: 0.884` | DNABERT-2 hiçbir etiket görmeden hem p53 yolağını hem globin ailesini ayırdı (`HBB–HBA1` klasik özdeşliği yalnızca `%62.1`) |
-| **CDS vs UTR Lineer Prob (5-Kat CV)** | **ROC-AUC `0.992`** · Acc `0.957` · MCC `0.915` | Dondurulmuş 768-B temsiller kodlayan ve kodlamayan bölgeleri yüksek doğrulukla ayırıyor |
-| **Gen Ailesi Probu (Çok-Sınıflı)** | **OvR ROC-AUC `0.9993`** · Acc `0.971` · MCC `0.942` | 192-bp pencerelerden gen ailesi kimliği neredeyse kusursuz yakalanıyor |
+| **CDS vs UTR Lineer Prob (5-Kat, gen dışarıda-bırakmalı)** | **ROC-AUC `0.943`** · Acc `0.871` · MCC `0.743` | Dondurulmuş 768-B temsiller, hiç görülmemiş bir gen üzerinde dahi kodlayan/kodlamayan bölgeyi ayırıyor. Aynı veriyi rastgele katlara bölmek `0.992 / 0.957 / 0.915` verir; aradaki fark örtüşen pencerelerin yarattığı sızıntıdır |
+| **Gen Ailesi Probu (Çok-Sınıflı)** | Gen dışarıda-bırakmalı bölmede **hesaplanamıyor** (`insufficient_classes`, 4 kat atlandı) | Her aile tek-iki genden oluştuğu için bir gen dışarıda bırakılınca sınıf tamamen kayboluyor. Rastgele kat (sızıntılı) değeri `0.9993`'tür ve dürüst bir genelleme ölçüsü değildir |
 | **HBB ISM Tarama (135 Mutasyon)** | NonSyn L2 `0.2642` vs Syn L2 `0.2310` (**`p = 0.0147`**) | Eşanlamlı olmayan mutasyonlar DNABERT-2 temsil uzayında istatistiksel olarak daha büyük sapma yaratıyor |
-| **PEFT LoRA (CDS vs UTR)** | **Test ROC-AUC `0.972`** · Macro-F1 `0.875` · `806 MB VRAM` | 117M parametrenin yalnızca **`%0.389`**'u eğitilerek ~39 saniyede uyarlandı |
+| **Varyant Skorlarının Ayrım Gücü (ISM)** | `cos_dist` **ROC-AUC `0.640`** (`p = 0.013`, n=135) · düzeltilmiş `ΔPLL/bp` `0.581` (n=63) · ham `ΔPLL` `0.420` | Temsil-uzayı sapması patojenik ve eşanlamlı varyantları zayıf ama anlamlı biçimde ayırıyor; ham `ΔPLL` şans düzeyinin altında kalıyor. Her skor yalnızca tanımlı olduğu varyantlar üzerinde ölçülür |
+| **PEFT LoRA (CDS vs UTR, gen-ayrık)** | **Test ROC-AUC `0.760`** · Macro-F1 `0.558` · Acc `0.600` · `806 MB VRAM` | 117M parametrenin yalnızca **`%0.389`**'u eğitilerek ~30 saniyede uyarlandı. Test kümesi tümüyle `TP53`, doğrulama `INS`: eğitimde hiç görülmemiş genler |
 | **Harici `DNABERT_2` LoRA Kıyaslama** | Test Acc `0.733` · **ROC-AUC `0.852`** (`739 MB VRAM`) | Yerel `DNABERT_2/sample_data` veri seti üzerinde uçtan uca LoRA doğrulaması |
-| **BPE Sınır Kayması Bulgusu** | `HbE (GTGA→GTAA)`: **$\Delta\text{PLL} = -2.425$** vs `HbS (CTCCTGA→TGTG)` | BPE token sınırının değiştiği mutasyonlarda ham $\Delta\text{PLL}$ sapması nicel olarak belgelendi |
+| **BPE Sınır Kayması Bulgusu** | Klinik panelin `10` varyantından **`8`**'inde BPE sınırı kayıyor. Ham $\Delta\text{PLL}$: patojenik `HbS` **`+2.724`**, eşanlamlı `TP53` kontrolü **`-1.901`** | Ham $\Delta\text{PLL}$ yönü biyolojik etkiyi değil tokenizasyon kaymasını izliyor. Bu yüzden skorlama tam pencere üzerinden nükleotit başına normalize edildi; ham değer yalnızca tanısal amaçla `delta_pll_core_raw` altında saklanıyor |
 
 ---
 
@@ -67,6 +69,12 @@ Bu platform, **NCBI RefSeq GenBank** kayıtlarını ve/veya **iki farklı bireye
 
 ### 5. Kodon Kullanım Eğilimi (RSCU) ve GTX 1650 PEFT LoRA İnce Ayar Dinamikleri
 ![Kodon RSCU ve LoRA Eğitimi](results/figures/05_kodon_rscu_ve_lora_egitim.png)
+
+### 6. Metot Doğrulama: Sızıntı Düzeltmesi ve Varyant Skoru Ayrım Gücü
+Rastgele kat bölmesi ile gen dışarıda-bırakmalı çapraz doğrulama yan yana; her varyant skorunun
+patojenik-eşanlamlı ayrım gücü (ROC-AUC) ve bu koşunun bilinen sınırları.
+
+![Metot Doğrulama](results/figures/06_metot_dogrulama.png)
 
 ---
 
@@ -101,6 +109,37 @@ Tek dosya, sıfır harici CDN bağımlılığı ve tamamen çevrimdışı çalı
 2. **Klinik Varyantlar & ISM Mutagenez:** Kategori sayımlı filtreleme, arama/sıralama, BPE token sınır kayması uyarı bandı, `ΔPLL / ΔPLL·bp⁻¹ / ΔCenter-LL / Max-L2`, ±48 bp etkileşimli sapma eğrisi ve tıklayarak sabitlenen ISM ısı haritası (`Embedding L2`, `Max-Pool L2`, `MLM ΔPLL Çekirdek`).
 3. **DNABERT-2 Manifold & PEFT LoRA:** `Gen / Bölge / GC%` renk lejantlı ve `PC1/PC2/PC3` eksen seçicili PCA uzayı, BPE tokenizasyon tablosu, `CDS (Mean) / Tüm Transkript / CDS (Max-Pool)` kosinüs benzerlik matrisi, Dondurulmuş Prob vs PEFT LoRA vs Gen Ailesi Probu yan yana karşılaştırma grafiği ve LoRA epoch eğitim/doğrulama eğrileri.
 4. **Çiftli Hizalama & İki Birey:** Kayan pencere korunum profili (tıklayarak bloğa atlama), Dizi 1 vs Dizi 2 biyofizik karşılaştırma tablosu (`Tm`, `GC%`, `MW`, `H-bağı`, `CpG O/E`), SNP bazlı DNABERT-2 MLM özeti ve varyant satırına tıklayınca renkli hizalama konumuna atlama.
+
+---
+
+## Kurulum
+
+Proje **iki ayrı Python ortamı** kullanır; aşama köprüsü (`run_pipeline.py`) hangi
+aşamayı hangi yorumlayıcıyla koşturacağını kendisi bulur.
+
+| Ortam | Python | Manifest | Rolü | İçermez |
+| :--- | :--- | :--- | :--- | :--- |
+| Hesaplama | 3.8 (Conda `dna`, CUDA 11.7) | `environment-dna.yml` + `requirements-gpu.txt` | DNABERT-2 çıkarım, MLM/ISM, PEFT LoRA | `matplotlib` |
+| Derleme | 3.14 | `requirements.txt` | Figürler, 3B dashboard, PDF/Markdown rapor, CLI tabloları | `torch`, `scipy`, `scikit-learn` |
+
+```powershell
+# 1) GPU hesaplama ortamı (DNABERT-2 + PEFT LoRA)
+conda env create -f environment-dna.yml
+conda activate dna
+python -m pip install torch==1.13.1+cu117 --extra-index-url https://download.pytorch.org/whl/cu117
+python -m pip install -r requirements-gpu.txt
+```
+
+```powershell
+# 2) Derleme ortamı (figür + dashboard + rapor)
+python -m pip install -r requirements.txt
+```
+
+Derleme ortamında **`scipy` ve `scikit-learn` bulunmaz**: ROC-AUC, Mann-Whitney U ve
+gruplu çapraz-doğrulama bölmeleri `src/bioplatform/evaluation.py` içinde yalnızca
+`numpy` ile uygulanmıştır (her iki ortamda da aynı sonucu verir).
+
+Lisans: [`LICENSE`](LICENSE) (MIT).
 
 ---
 
@@ -153,10 +192,10 @@ python run_pipeline.py --render-only --bundle results/analysis_bundle.json
 Test paketi hem Python 3.14 (`.venv`, `-W error` sıfır uyarı zorunlu) hem de Python 3.8 (Conda `dna`) üzerinde çalışır:
 
 ```powershell
-# Python 3.14 (.venv — 13/13 test, sıfır uyarı + Matplotlib + Node JS sözdizimi kontrolü)
+# Python 3.14 (.venv — 51/51 test, sıfır uyarı + Matplotlib + Node JS sözdizimi kontrolü)
 .\.venv\Scripts\python.exe -W error -m unittest discover -s tests -v
 
-# Conda dna (Python 3.8 uyumluluk + biyofizik/hizalama/HTML/JS/şema testleri)
+# Conda dna (Python 3.8 uyumluluk + biyofizik/hizalama/şema testleri; 4 Matplotlib testi atlanır)
 conda run -n dna python -m unittest discover -s tests -v
 ```
 
@@ -192,7 +231,7 @@ bioinformatik/
 │   ├── figures/01..05_*.png       # 5 adet 300-DPI bilimsel grafik
 │   ├── tables/*.csv               # 7 yapısal CSV tablosu
 │   └── lora_adapter/              # Eğitilmiş PEFT LoRA adaptör ağırlıkları
-├── tests/test_bioplatform.py      # 13 kapsamlı birim, şema, CLI ve JS sözdizimi testi
+├── tests/test_bioplatform.py      # 51 kapsamlı birim, şema, CLI, gizlilik ve JS sözdizimi testi
 ├── legacy/                        # İlk prototip betikler (Main.py, karsilastirma.py, dnabert2_analiz.py)
 └── yorum.md                       # Otomatik üretilen ayrıntılı bilimsel yorum raporu
 ```
@@ -202,3 +241,28 @@ bioinformatik/
 ## Bilimsel & Metodolojik Not
 
 DNABERT-2 çok-türlü ham DNA dizileri üzerinde maskeli dil modellemesiyle ön-eğitilmiştir; klinik patojenite etiketleri veya 3B protein katlanmasıyla eğitilmemiştir. Bu nedenle sıfır-atış $\Delta\text{PLL}$ ve temsil sapması skorları evrimsel dizi olağandışılığını ve BPE bağlam duyarlılığını yansıtır; klinik tanı amaçlı kullanılamaz.
+
+### Tokenizasyon: neden ham $\Delta\text{PLL}$ kullanılmıyor
+
+Tek bir baz değişimi DNABERT-2'nin BPE token sınırlarını böler veya birleştirir — klinik panelin
+`10` varyantından `8`'inde bu oluyor. Referans ve mutant diziler farklı sayıda token'a ayrıldığında
+yalnızca mutasyon çekirdeği üzerinden toplanan log-olasılıklar karşılaştırılamaz hâle gelir ve
+tokenizasyon kayması biyolojik sinyali bastırır. Bu koşuda skorlama **tam pencere** üzerinden
+hesaplanıp **nükleotit başına** normalize edilir (`delta_pll_per_bp_window`). Ham değer silinmez,
+tanısal amaçla `delta_pll_core_raw` altında saklanır ve hiçbir figürde manşet olarak kullanılmaz.
+
+### Bölme stratejisi: örtüşen pencereler ve sızıntı
+
+Kayan pencereler `128 bp` genişlik / `40 bp` adımla üretilir, yani komşu pencereler `88 bp`
+örtüşür. Rastgele katlara bölündüklerinde aynı transkriptin neredeyse aynı parçaları hem eğitimde
+hem testte yer alır ve metrikler şişer. Hem dondurulmuş prob hem LoRA ince ayarı artık
+**gen-ayrık** bölünür: bir gen ya tamamen eğitimdedir ya tamamen testte. Fark Figür 6'da ve
+`yorum.md` bölüm 6'da yan yana raporlanır — sızıntılı ROC-AUC `0.992`, dürüst değer `0.943`.
+
+### Bu koşunun bilinen sınırları
+
+- Panel `6` genden oluşur; gen dışarıda-bırakmalı çapraz doğrulamanın istatistiksel gücü bu sayıyla sınırlıdır.
+- CDS/UTR pencerelerinin bölge dağılımı dengesizdir (`CDS 36`, `3' UTR 33`, `5' UTR 1`): karşılaştırma pratikte "CDS vs 3' UTR"dır.
+- Gen ailesi probu gen-ayrık bölmede hesaplanamaz; her aile tek-iki gen içerir.
+- Klinik varyant panelinde yalnızca `2` eşanlamlı kontrol vardır, bu yüzden klinik ayrım istatistiği (`insufficient_classes`) üretilmez; ayrım analizi `135` varyantlık ISM taraması üzerinden yapılır.
+- `Tm-NN indeksi` çok-kilobaz transkriptlere uygulanan nearest-neighbor değeridir, fiziksel bir erime sıcaklığı değildir; yorumlanabilir büyüklük `Tm_NN_40bp_C` sütunudur.
