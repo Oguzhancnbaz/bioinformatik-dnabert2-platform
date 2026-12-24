@@ -1,6 +1,6 @@
 # Çoklu Gen Biyofiziksel Analizi, Klinik Varyant Skorlaması ve DNABERT-2 Derin Genomik Çalışması
 
-> **Otomatik Bilimsel Rapor** • Oluşturulma: `2026-12-15T14:11:12` • Donanım: `NVIDIA GeForce GTX 1650` (PyTorch `1.13.1+cu117`) • Model: `zhihan1996/DNABERT-2-117M`
+> **Otomatik Bilimsel Rapor** • Oluşturulma: `2026-12-15T14:22:27` • Donanım: `NVIDIA GeForce GTX 1650` (PyTorch `1.13.1+cu117`) • Model: `zhihan1996/DNABERT-2-117M`
 
 ## 1. Çalışmanın Amacı ve Yeniden Tasarım Mimarisi
 
@@ -39,10 +39,10 @@ Bu çalışma, bilgisayarda kurulu tüm bioinformatik ve derin öğrenme bileşe
 - **Temsil Havuzlama Karşılaştırması (CDS vs UTR):** Mean-Pool AUC=`0.992`, Max-Pool AUC=`0.965`, Mean+Max Birleşimi AUC=`0.994`.
 
 ### PEFT LoRA İnce Ayar Sonucu (NVIDIA GeForce GTX 1650)
-- **Parametre Verimliliği:** DNABERT-2'nin `Wqkv, dense` doğrusal projeksiyon katmanlarına `r=8, alpha=16` LoRA adaptörü eklenerek toplam `117,526,276` parametrenin yalnızca **`457,732` (%0.389)** kadarı eğitilmiştir (`39.94 sn`, tepe VRAM: `806 MB`).
+- **Parametre Verimliliği:** DNABERT-2'nin `Wqkv, dense` doğrusal projeksiyon katmanlarına `r=8, alpha=16` LoRA adaptörü eklenerek toplam `117,526,276` parametrenin yalnızca **`457,732` (%0.389)** kadarı eğitilmiştir (`47.45 sn`, tepe VRAM: `806 MB`).
 - **Test Performansı (CDS vs UTR):** **Accuracy = 0.875**, **Macro-F1 = 0.875**, **MCC = 0.753**, **ROC-AUC = 0.972**.
-- **Kaydedilen LoRA Adaptörü:** `C:\Users\oguzh\OneDrive\Masaüstü\bioinformatik\results\lora_adapter\cds_vs_utr` (`1801.0 KB`).
-- **Yerel `DNABERT_2` Reposu Doğrulaması:** `C:\Users\oguzh\DNABERT_2` (`sample_data` bölünmeleri: `{'train': 15, 'dev': 15, 'test': 15}`). `sample_data` PEFT LoRA kıyaslaması: **Test Acc = 0.733**, **Macro-F1 = 0.659**, **MCC = 0.480** (`11.68 sn`).
+- **Kaydedilen LoRA Adaptörü:** `results/lora_adapter/cds_vs_utr` (`1801.0 KB`).
+- **Yerel `DNABERT_2` Reposu Doğrulaması:** `~/DNABERT_2` (`sample_data` bölünmeleri: `{'train': 15, 'dev': 15, 'test': 15}`). `sample_data` PEFT LoRA kıyaslaması: **Test Acc = 0.733**, **Macro-F1 = 0.659**, **MCC = 0.480** (`13.83 sn`).
 
 ---
 

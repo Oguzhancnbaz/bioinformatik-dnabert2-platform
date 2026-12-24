@@ -171,7 +171,7 @@ için `84.6 °C` fiziksel anlam taşımıyor. Hesap kaldırılmaz, **doğru etik
   yeniden kurulabilir hâle getirilecek.
 - **`LICENSE`** — MIT. *Bu benim kararım; başka bir lisans istersen değiştiririm.*
 - **Kişisel yol temizliği.** `yorum.md`, `analysis_bundle.json`, `genomik_dashboard.html`
-  ve `lora_benchmark.py` içindeki `C:\Users\oguzh\...` mutlak yolları depo-göreli yollara
+  ve `lora_benchmark.py` içindeki mutlak kullanıcı yolları (`<ev dizini>\...`) depo-göreli yollara
   çevrilecek; rapor üreticileri bundan böyle mutlak yol yazmayacak. Bir test bu kuralı
   koruyacak (çıktılarda mutlak kullanıcı yolu bulunmamalı).
 - **`config.py` taşınabilirliği.** Sabit `Python314` / `miniconda3` yolları korunur ama
