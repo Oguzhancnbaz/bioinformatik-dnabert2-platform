@@ -535,7 +535,7 @@ class TestVisualizationsEdgeCases(unittest.TestCase):
             bundle = _build_edge_case_bundle(with_optional_rich_fields=rich)
             with tempfile.TemporaryDirectory() as tmp:
                 fig_paths = generate_all_figures(bundle, Path(tmp))
-                self.assertEqual(len(fig_paths), 5)
+                self.assertEqual(len(fig_paths), 6)
                 for fp in fig_paths:
                     self.assertTrue(fp.exists(), f"Missing figure: {fp.name}")
                     self.assertGreater(fp.stat().st_size, 10000)
@@ -920,6 +920,64 @@ class TestProjectManifests(unittest.TestCase):
         readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
         for token in ("requirements.txt", "requirements-gpu.txt", "environment-dna.yml", "LICENSE"):
             self.assertIn(token, readme)
+
+
+@unittest.skipUnless(HAS_MATPLOTLIB, "matplotlib only present in the render environment")
+class TestMethodValidationFigure(unittest.TestCase):
+    """Figure 06 is where the leaky numbers and the honest ones sit side by side."""
+
+    @staticmethod
+    def _bundle() -> Dict[str, Any]:
+        bundle = _build_edge_case_bundle(with_optional_rich_fields=True)
+        bundle["variant_discrimination"] = {
+            "status": "ok",
+            "source": "in_silico_mutagenesis",
+            "n_records": 135,
+            "positive_classes": ["Missense", "Nonsense"],
+            "negative_classes": ["Synonymous"],
+            "metrics_ranked": ["cos_dist", "l2_shift", "delta_pll_per_bp_window", "delta_pll_core_raw"],
+            "metrics": {
+                "cos_dist": {"roc_auc": 0.6402, "mann_whitney_p": 0.013, "n_positive": 99,
+                             "n_negative": 36, "mean_positive": 0.31, "mean_negative": 0.22,
+                             "direction": "higher_is_pathogenic", "mann_whitney_u": 2100.0},
+                "l2_shift": {"roc_auc": 0.6375, "mann_whitney_p": 0.0149, "n_positive": 99,
+                             "n_negative": 36, "mean_positive": 0.9, "mean_negative": 0.7,
+                             "direction": "higher_is_pathogenic", "mann_whitney_u": 2080.0},
+                "delta_pll_per_bp_window": {"roc_auc": 0.5510, "mann_whitney_p": 0.33, "n_positive": 99,
+                                            "n_negative": 36, "mean_positive": -0.004, "mean_negative": -0.001,
+                                            "direction": "lower_is_pathogenic", "mann_whitney_u": 1900.0},
+                "delta_pll_core_raw": {"roc_auc": 0.4202, "mann_whitney_p": 0.347, "n_positive": 99,
+                                       "n_negative": 36, "mean_positive": 0.4, "mean_negative": -0.2,
+                                       "direction": "lower_is_pathogenic", "mann_whitney_u": 1500.0},
+            },
+            "clinical": {"status": "insufficient_classes", "metrics": {}, "metrics_ranked": [], "n_records": 10},
+        }
+        bundle["manifold"]["linear_probe_cds_vs_utr"] = {
+            "status": "ok", "split_strategy": "stratified_group_kfold", "n_groups": 6,
+            "skipped_folds": 0, "cv_folds": 5, "n_samples": 70, "n_cds": 36, "n_utr": 34,
+            "accuracy": 0.74, "macro_f1": 0.73, "mcc": 0.48, "roc_auc": 0.81,
+            "leaky_random_cv": {"status": "ok", "cv_folds": 5, "split_strategy": "random_stratified_kfold",
+                                "accuracy": 0.96, "macro_f1": 0.96, "mcc": 0.91, "roc_auc": 0.992},
+        }
+        return bundle
+
+    def test_method_validation_figure_is_written(self) -> None:
+        from bioplatform.visualizations import plot_method_validation
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "06_metot_dogrulama.png"
+            plot_method_validation(self._bundle(), out)
+            self.assertTrue(out.exists())
+            self.assertGreater(out.stat().st_size, 10000)
+
+    def test_figure_survives_a_bundle_with_no_discrimination_block(self) -> None:
+        from bioplatform.visualizations import plot_method_validation
+
+        bundle = _build_edge_case_bundle(with_optional_rich_fields=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "06_metot_dogrulama.png"
+            plot_method_validation(bundle, out)
+            self.assertTrue(out.exists())
 
 
 if __name__ == "__main__":
