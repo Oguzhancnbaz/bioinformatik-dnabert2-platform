@@ -1,0 +1,12 @@
+# Compute environment for DNABERT-2 on a CUDA GPU (developed on a GTX 1650, 4 GB).
+#   conda env create -f environment-dna.yml
+#   conda activate dna
+#   python -m pip install -r requirements-gpu.txt
+name: dna
+channels:
+  - conda-forge
+dependencies:
+  - python=3.8
+  - pip
+  - pip:
+      - -r requirements-gpu.txt

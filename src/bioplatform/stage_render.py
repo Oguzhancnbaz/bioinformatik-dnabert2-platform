@@ -67,7 +67,7 @@ def run_render_stage(bundle_path: Optional[Path] = None, compile_pdf: bool = Tru
             table.add_column("CDS (aa)", justify="right")
             table.add_column("GC%", justify="right")
             table.add_column("GC3%", justify="right")
-            table.add_column("Tm (°C)", justify="right")
+            table.add_column("Tm-NN idx (°C)", justify="right")
             table.add_column("CpG O/E", justify="right")
             for g in genes:
                 b = g["biophysics"]

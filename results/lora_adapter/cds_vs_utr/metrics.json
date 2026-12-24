@@ -1,10 +1,10 @@
 {
   "task": "cds_vs_utr",
-  "saved_at": "2026-12-15T14:11:00",
+  "saved_at": "2026-12-25T00:09:49",
   "model_name": "zhihan1996/DNABERT-2-117M",
   "device": "cuda",
   "peak_vram_mb": 806.1,
-  "elapsed_sec": 39.94,
+  "elapsed_sec": 30.21,
   "lora_r": 8,
   "lora_alpha": 16,
   "lora_dropout": 0.05,
@@ -16,68 +16,81 @@
   "total_params": 117526276,
   "trainable_pct": 0.389,
   "test_metrics": {
-    "n_samples": 24,
-    "loss": 0.2252,
-    "accuracy": 0.875,
-    "macro_f1": 0.8748,
-    "mcc": 0.7526,
-    "roc_auc": 0.972
+    "n_samples": 55,
+    "loss": 1.0161,
+    "accuracy": 0.6,
+    "macro_f1": 0.5577,
+    "mcc": 0.2364,
+    "roc_auc": 0.7599
   },
   "extra_metrics": {},
   "history": [
     {
       "epoch": 1,
-      "train_loss": 0.6973,
-      "val_loss": 0.6949,
-      "val_accuracy": 0.4583,
-      "val_macro_f1": 0.3697,
-      "val_mcc": -0.126,
-      "val_roc_auc": 0.5139
+      "train_loss": 0.6905,
+      "val_loss": 0.6869,
+      "val_accuracy": 0.625,
+      "val_macro_f1": 0.5636,
+      "val_mcc": 0.1491,
+      "val_roc_auc": 0.5833
     },
     {
       "epoch": 2,
-      "train_loss": 0.6566,
-      "val_loss": 0.6017,
-      "val_accuracy": 0.75,
-      "val_macro_f1": 0.7333,
-      "val_mcc": 0.5774,
-      "val_roc_auc": 0.9931
+      "train_loss": 0.6649,
+      "val_loss": 0.6837,
+      "val_accuracy": 0.5,
+      "val_macro_f1": 0.3333,
+      "val_mcc": -0.3333,
+      "val_roc_auc": 0.3333
     },
     {
       "epoch": 3,
-      "train_loss": 0.6639,
-      "val_loss": 0.5194,
-      "val_accuracy": 0.9167,
-      "val_macro_f1": 0.9161,
-      "val_mcc": 0.8452,
-      "val_roc_auc": 0.9444
+      "train_loss": 0.622,
+      "val_loss": 0.7537,
+      "val_accuracy": 0.25,
+      "val_macro_f1": 0.25,
+      "val_mcc": -0.3333,
+      "val_roc_auc": 0.3333
     },
     {
       "epoch": 4,
-      "train_loss": 0.5798,
-      "val_loss": 0.5182,
-      "val_accuracy": 0.7917,
-      "val_macro_f1": 0.7884,
-      "val_mcc": 0.6025,
-      "val_roc_auc": 0.9444
+      "train_loss": 0.4843,
+      "val_loss": 0.4437,
+      "val_accuracy": 0.75,
+      "val_macro_f1": 0.4286,
+      "val_mcc": 0.0,
+      "val_roc_auc": 0.75
     },
     {
       "epoch": 5,
-      "train_loss": 0.4499,
-      "val_loss": 0.4465,
-      "val_accuracy": 0.7917,
-      "val_macro_f1": 0.7884,
-      "val_mcc": 0.6025,
-      "val_roc_auc": 0.9167
+      "train_loss": 0.1914,
+      "val_loss": 0.6144,
+      "val_accuracy": 0.75,
+      "val_macro_f1": 0.7333,
+      "val_mcc": 0.5774,
+      "val_roc_auc": 1.0
     },
     {
       "epoch": 6,
-      "train_loss": 0.2071,
-      "val_loss": 0.1094,
+      "train_loss": 0.2565,
+      "val_loss": 0.0362,
       "val_accuracy": 1.0,
       "val_macro_f1": 1.0,
       "val_mcc": 1.0,
       "val_roc_auc": 1.0
     }
+  ],
+  "split_strategy": "group_shuffle_by_gene",
+  "train_genes": [
+    "CDKN1A",
+    "HBA1",
+    "HBB",
+    "HBD"
+  ],
+  "val_genes": [
+    "INS"
+  ],
+  "test_genes": [
+    "TP53"
   ]
 }

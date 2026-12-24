@@ -27,6 +27,12 @@ from Bio.SeqRecord import SeqRecord
 
 from bioplatform.alignment import compare_two_sequences
 from bioplatform.config import BUNDLE_PATH, DATA_DIR, RESULTS_DIR, TABLES_DIR
+from bioplatform.evaluation import (
+    disjoint_group_partition,
+    grouped_split_indices,
+    mann_whitney_u,
+    roc_auc,
+)
 from bioplatform.genomics import (
     apply_cds_point_mutation,
     compute_base_biophysics,
@@ -46,6 +52,19 @@ from bioplatform.report_generator import (
 from bioplatform.web_dashboard import generate_interactive_dashboard
 
 HAS_MATPLOTLIB = bool(importlib.util.find_spec("matplotlib"))
+HAS_PEFT = bool(importlib.util.find_spec("torch")) and bool(importlib.util.find_spec("peft"))
+
+
+def _fake_gene(symbol: str, cds: tuple) -> Dict[str, Any]:
+    """Minimal gene dict with the fields the LoRA dataset builder reads."""
+    cds_start, cds_end = cds
+    total = cds_end + 200
+    seq = ("ATGCGT" * ((total // 6) + 1))[:total]
+    return {
+        "symbol": symbol,
+        "sequence": seq,
+        "regions": {"cds": {"start": cds_start, "end": cds_end}},
+    }
 
 
 def _find_node_exe() -> Optional[Path]:
@@ -516,7 +535,7 @@ class TestVisualizationsEdgeCases(unittest.TestCase):
             bundle = _build_edge_case_bundle(with_optional_rich_fields=rich)
             with tempfile.TemporaryDirectory() as tmp:
                 fig_paths = generate_all_figures(bundle, Path(tmp))
-                self.assertEqual(len(fig_paths), 5)
+                self.assertEqual(len(fig_paths), 6)
                 for fp in fig_paths:
                     self.assertTrue(fp.exists(), f"Missing figure: {fp.name}")
                     self.assertGreater(fp.stat().st_size, 10000)
@@ -571,11 +590,12 @@ class TestGeneratedBundleAndCsvSchema(unittest.TestCase):
             if aln["tv_count"] == 0:
                 self.assertIsNone(aln["ti_tv_ratio"])
 
-        # All 7 CSV tables exist and parse cleanly
+        # All 8 CSV tables exist and parse cleanly
         expected_csvs = {
-            "gen_ozet_tablosu.csv": {"Gen", "Erisim_Kodu", "Kaynak", "BPE_Token_Full", "BPE_Token_CDS", "GC_Yuzde", "Tm_C", "CpG_OE"},
+            "gen_ozet_tablosu.csv": {"Gen", "Erisim_Kodu", "Kaynak", "BPE_Token_Full", "BPE_Token_CDS", "GC_Yuzde", "Tm_NN_Indeks_C", "Tm_Metot", "Tm_NN_40bp_C", "CpG_OE"},
             "klinik_varyant_skorlari.csv": {"ID", "Gen", "DNABERT2_Delta_PLL", "DNABERT2_Delta_Center_LL", "DNABERT2_Local_Max_L2", "BPE_Sinir_Kaymasi"},
-            "ism_mutagenez_tablosu.csv": {"cds_pos", "ref", "alt", "l2_shift", "max_l2_shift", "delta_pll", "bpe_boundary_shift"},
+            "ism_mutagenez_tablosu.csv": {"cds_pos", "ref", "alt", "l2_shift", "max_l2_shift", "delta_pll", "delta_pll_per_bp_window", "delta_pll_core_raw", "bpe_boundary_shift"},
+            "varyant_ayrim_metrikleri.csv": {"Kaynak", "Metrik", "Yon", "ROC_AUC", "Mann_Whitney_U", "Mann_Whitney_p", "n_Patojenik", "n_Sessiz"},
             "dnabert2_benzerlik_matrisi.csv": {"Gen"},
             "ikili_hizalama_ozeti.csv": {"Karsilastirma", "Ozdeslik_Yuzde", "SNP", "InDel", "Nonsense", "Frameshift", "DNABERT2_MaxPool_CosSim"},
             "iki_birey_snp_mlm_skorlari.csv": {"pos", "b1", "b2", "delta_pll", "local_l2_shift", "bpe_boundary_shift"},
@@ -601,6 +621,475 @@ class TestGeneratedBundleAndCsvSchema(unittest.TestCase):
             tex_txt = tex_path.read_text(encoding="utf-8")
             self.assertNotIn(r"\usepackage{float}", tex_txt)
             self.assertNotIn(r"\usepackage{booktabs}", tex_txt)
+
+
+class TestEvaluationPrimitives(unittest.TestCase):
+    """Pure numpy-only split and discrimination primitives (no scipy/sklearn)."""
+
+    def test_grouped_split_never_shares_a_group(self) -> None:
+        groups = ["TP53"] * 8 + ["HBB"] * 6 + ["INS"] * 6 + ["HBD"] * 6
+        labels = ([1] * 4 + [0] * 4) * 1 + ([1] * 3 + [0] * 3) * 3
+        res = grouped_split_indices(groups, labels, n_splits=4, seed=42)
+        self.assertEqual(res["status"], "ok")
+        self.assertGreaterEqual(len(res["folds"]), 1)
+        for tr, te in res["folds"]:
+            tr_g = {groups[i] for i in tr}
+            te_g = {groups[i] for i in te}
+            self.assertEqual(tr_g & te_g, set())
+            self.assertTrue(te_g)
+
+    def test_grouped_split_reports_insufficient_groups(self) -> None:
+        res = grouped_split_indices(["TP53"] * 5 + ["HBB"] * 5, [1, 1, 1, 0, 0] * 2, n_splits=5)
+        self.assertEqual(res["status"], "insufficient_groups")
+        self.assertEqual(res["folds"], [])
+
+    def test_roc_auc_matches_known_values_and_handles_single_class(self) -> None:
+        self.assertAlmostEqual(roc_auc([0, 0, 1, 1], [0.1, 0.2, 0.3, 0.4]), 1.0, places=6)
+        self.assertAlmostEqual(roc_auc([0, 0, 1, 1], [0.4, 0.3, 0.2, 0.1]), 0.0, places=6)
+        self.assertAlmostEqual(roc_auc([0, 1, 0, 1], [0.5, 0.5, 0.5, 0.5]), 0.5, places=6)
+        self.assertIsNone(roc_auc([1, 1, 1], [0.1, 0.2, 0.3]))
+
+    def test_mann_whitney_separated_and_too_small(self) -> None:
+        u, p = mann_whitney_u([5.0, 6.0, 7.0, 8.0], [1.0, 2.0, 3.0, 4.0])
+        self.assertIsNotNone(u)
+        self.assertIsNotNone(p)
+        self.assertLess(p, 0.05)
+        self.assertEqual(mann_whitney_u([1.0], [2.0]), (None, None))
+
+    def test_disjoint_partition_keeps_genes_apart(self) -> None:
+        groups = sum(([g] * 6 for g in ["A", "B", "C", "D", "E", "F"]), [])
+        labels = [1, 1, 1, 0, 0, 0] * 6
+        part = disjoint_group_partition(groups, labels, seed=42)
+        self.assertIsNotNone(part)
+        sets = [{groups[i] for i in part[k]} for k in ("train", "val", "test")]
+        self.assertEqual(sets[0] & sets[1], set())
+        self.assertEqual(sets[0] & sets[2], set())
+        self.assertEqual(sets[1] & sets[2], set())
+        for k in ("train", "val", "test"):
+            self.assertEqual({labels[i] for i in part[k]}, {0, 1})
+
+
+class TestVariantScoringContract(unittest.TestCase):
+    """Window arithmetic that keeps ref/mut PLL comparable across tokenisations."""
+
+    def test_window_pll_normalisation_is_length_matched(self) -> None:
+        from bioplatform.evaluation import window_bp_normalise
+
+        self.assertAlmostEqual(window_bp_normalise(-120.0, 240), -0.5, places=9)
+        self.assertEqual(window_bp_normalise(-120.0, 0), 0.0)
+
+    def test_edge_position_windows_stay_equal_length(self) -> None:
+        from bioplatform.evaluation import variant_window_bounds
+
+        seq_len = 50
+        for pos in (0, 1, 25, 48, 49):
+            lo, hi, center = variant_window_bounds(pos, seq_len, radius=128)
+            self.assertEqual((lo, hi), (0, 50))
+            self.assertEqual(center, pos)
+            self.assertTrue(0 <= center < hi - lo)
+
+    def test_interior_window_is_clipped_symmetrically(self) -> None:
+        from bioplatform.evaluation import variant_window_bounds
+
+        lo, hi, center = variant_window_bounds(500, 2000, radius=128)
+        self.assertEqual((lo, hi), (372, 629))
+        self.assertEqual(center, 128)
+        lo2, hi2, center2 = variant_window_bounds(0, 2000, radius=128)
+        self.assertEqual((lo2, hi2), (0, 129))
+        self.assertEqual(center2, 0)
+
+
+class TestGroupedProbeContract(unittest.TestCase):
+    """Probe cross-validation must declare how it split and never share a gene."""
+
+    def test_probe_result_schema_declares_split_strategy(self) -> None:
+        from bioplatform.evaluation import summarise_probe_split
+
+        res = summarise_probe_split(
+            groups=["TP53"] * 6 + ["HBB"] * 6 + ["HBD"] * 6 + ["INS"] * 6,
+            labels=[1, 1, 1, 0, 0, 0] * 4,
+            n_splits=4,
+            seed=42,
+        )
+        self.assertEqual(res["status"], "ok")
+        self.assertIn(res["split_strategy"], ("leave_one_group_out", "stratified_group_kfold"))
+        self.assertEqual(res["n_groups"], 4)
+        self.assertIsInstance(res["skipped_folds"], int)
+
+    def test_probe_degrades_on_two_gene_panel(self) -> None:
+        from bioplatform.evaluation import summarise_probe_split
+
+        res = summarise_probe_split(["TP53"] * 6 + ["HBB"] * 6, [1, 1, 1, 0, 0, 0] * 2, n_splits=5, seed=42)
+        self.assertEqual(res["status"], "insufficient_groups")
+
+
+class TestLoraSplitHygiene(unittest.TestCase):
+    """LoRA windows must carry their gene so train/test can be kept disjoint."""
+
+    def test_dataset_returns_gene_groups_aligned_with_sequences(self) -> None:
+        from bioplatform.evaluation import build_cds_utr_windows
+
+        genes = [_fake_gene("TP53", cds=(60, 400)), _fake_gene("HBB", cds=(50, 330))]
+        seqs, labels, groups = build_cds_utr_windows(genes)
+        self.assertEqual(len(seqs), len(labels))
+        self.assertEqual(len(seqs), len(groups))
+        self.assertEqual(set(groups), {"TP53", "HBB"})
+        self.assertEqual(set(labels), {0, 1})
+
+    def test_six_gene_panel_splits_without_sharing_a_gene(self) -> None:
+        from bioplatform.evaluation import build_cds_utr_windows, disjoint_group_partition
+
+        genes = [_fake_gene(s, cds=(60, 400)) for s in ("A", "B", "C", "D", "E", "F")]
+        _, labels, groups = build_cds_utr_windows(genes)
+        part = disjoint_group_partition(groups, labels, seed=42)
+        self.assertIsNotNone(part)
+        gene_sets = {k: {groups[i] for i in part[k]} for k in ("train", "val", "test")}
+        self.assertEqual(gene_sets["train"] & gene_sets["test"], set())
+        self.assertEqual(gene_sets["train"] & gene_sets["val"], set())
+        self.assertEqual(gene_sets["val"] & gene_sets["test"], set())
+
+
+class TestVariantDiscrimination(unittest.TestCase):
+    """Does any score actually separate pathogenic variants from silent ones?"""
+
+    @staticmethod
+    def _records() -> list:
+        # l2_shift separates perfectly; the likelihood metric does not.
+        pos_pll = [-0.8, 0.5, -0.3, 0.9, -0.1, 0.4]
+        neg_pll = [0.1, -0.6, 0.7, -0.2, 0.3, -0.5]
+        recs = [
+            {"consequence": "Missense", "l2_shift": 0.9, "delta_pll_per_bp_window": v}
+            for v in pos_pll
+        ]
+        recs += [
+            {"consequence": "Synonymous", "l2_shift": 0.2, "delta_pll_per_bp_window": v}
+            for v in neg_pll
+        ]
+        return recs
+
+    def test_ranks_metrics_and_reports_counts(self) -> None:
+        from bioplatform.evaluation import build_variant_discrimination
+
+        res = build_variant_discrimination(self._records(), [])
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["metrics"]["l2_shift"]["n_positive"], 6)
+        self.assertEqual(res["metrics"]["l2_shift"]["n_negative"], 6)
+        self.assertAlmostEqual(res["metrics"]["l2_shift"]["roc_auc"], 1.0, places=6)
+        self.assertEqual(res["metrics_ranked"][0], "l2_shift")
+        self.assertLess(res["metrics"]["delta_pll_per_bp_window"]["roc_auc"], 0.9)
+
+    def test_single_class_returns_status_not_nan(self) -> None:
+        from bioplatform.evaluation import build_variant_discrimination
+
+        recs = [
+            {"consequence": "Synonymous", "l2_shift": 0.2, "delta_pll_per_bp_window": 0.1}
+            for _ in range(6)
+        ]
+        res = build_variant_discrimination(recs, [])
+        self.assertEqual(res["status"], "insufficient_classes")
+        self.assertEqual(res["metrics"], {})
+
+    def test_clinical_variants_are_scored_separately(self) -> None:
+        from bioplatform.evaluation import build_variant_discrimination
+
+        clinical = [
+            {"category": "Patojenik Missense", "scores": {"l2_shift": 0.8 + i * 0.01}}
+            for i in range(4)
+        ] + [
+            {"category": "Eşanlamlı Kontrol", "scores": {"l2_shift": 0.1 + i * 0.01}}
+            for i in range(3)
+        ]
+        res = build_variant_discrimination(self._records(), clinical)
+        self.assertEqual(res["clinical"]["status"], "ok")
+        self.assertEqual(res["clinical"]["metrics"]["l2_shift"]["n_positive"], 4)
+        self.assertAlmostEqual(res["clinical"]["metrics"]["l2_shift"]["roc_auc"], 1.0, places=6)
+
+
+class TestMeltingTemperatureLabelling(unittest.TestCase):
+    """Tm must say which formula produced it, and nearest-neighbour Tm only
+    means something for an oligo, not for a whole transcript."""
+
+    def test_long_sequence_labels_method_and_adds_oligo_tm(self) -> None:
+        from bioplatform.genomics import compute_tm_annotated
+
+        res = compute_tm_annotated("ATGCGTAC" * 300)
+        self.assertEqual(res["tm_method"], "nearest_neighbor_whole_sequence")
+        self.assertEqual(res["tm_nn_40bp_window_bp"], 40)
+        self.assertEqual(res["tm_nn_40bp_n_windows"], 60)
+        self.assertIsNotNone(res["tm_nn_40bp"])
+
+    def test_short_sequence_uses_wallace_rule(self) -> None:
+        from bioplatform.genomics import compute_tm_annotated
+
+        res = compute_tm_annotated("ATGCGTACGT")
+        self.assertEqual(res["tm_method"], "wallace_rule")
+        self.assertEqual(res["tm_c"], 30.0)  # 2*(A+T=5) + 4*(G+C=5)
+        self.assertIsNone(res["tm_nn_40bp"])
+
+    def test_ambiguous_bases_are_dropped_not_counted(self) -> None:
+        from bioplatform.genomics import compute_tm_annotated
+
+        clean = compute_tm_annotated("ATGC" * 20)
+        with_n = compute_tm_annotated("ATGC" * 10 + "NNNN" + "ATGC" * 10)
+        self.assertEqual(clean["tm_c"], with_n["tm_c"])
+        self.assertEqual(clean["tm_method"], with_n["tm_method"])
+
+    def test_all_ambiguous_sequence_is_undefined_not_zero_celsius(self) -> None:
+        from bioplatform.genomics import compute_tm_annotated
+
+        res = compute_tm_annotated("N" * 50)
+        self.assertEqual(res["tm_method"], "undefined_no_unambiguous_bases")
+        self.assertIsNone(res["tm_nn_40bp"])
+        self.assertEqual(res["tm_c"], 0.0)
+
+
+# Any absolute home-directory path, on Windows or POSIX, carries a username.
+ABSOLUTE_USER_PATH = re.compile(
+    r"(?:[A-Za-z]:[\\/]{1,2}Users[\\/]{1,2}[^\\/\s\"']+)|(?:/(?:home|Users)/[^/\s\"']+)"
+)
+
+
+class TestPathPrivacy(unittest.TestCase):
+    """No generated output may carry the operator's username."""
+
+    def test_project_paths_become_repo_relative(self) -> None:
+        from bioplatform.config import PROJECT_ROOT, repo_relative
+
+        self.assertEqual(
+            repo_relative(PROJECT_ROOT / "configs" / "study_config.json"),
+            "configs/study_config.json",
+        )
+
+    def test_home_paths_become_tilde_paths(self) -> None:
+        from bioplatform.config import repo_relative
+
+        self.assertEqual(repo_relative(Path.home() / "DNABERT_2"), "~/DNABERT_2")
+
+    def test_unrelated_paths_keep_only_the_basename(self) -> None:
+        from bioplatform.config import repo_relative
+
+        self.assertEqual(repo_relative(Path("D:/elsewhere/deep/thing.txt")), "thing.txt")
+        self.assertEqual(repo_relative(None), "")
+
+    def test_no_generated_output_contains_an_absolute_user_path(self) -> None:
+        targets = [BUNDLE_PATH, RESULTS_DIR / "genomik_dashboard.html"]
+        targets += sorted(TABLES_DIR.glob("*.csv"))
+        targets += sorted((RESULTS_DIR / "lora_adapter").glob("*/metrics.json"))
+        checked = 0
+        for path in targets:
+            if not path.exists():
+                continue
+            checked += 1
+            hits = ABSOLUTE_USER_PATH.findall(path.read_text(encoding="utf-8", errors="replace"))
+            self.assertEqual(
+                hits[:3], [], f"{path.name} leaks an absolute user path: {hits[:3]}"
+            )
+        self.assertGreater(checked, 0, "no generated outputs were available to scan")
+
+    def test_source_tree_has_no_hardcoded_user_path(self) -> None:
+        for path in sorted((PROJECT_ROOT / "src").rglob("*.py")):
+            hits = ABSOLUTE_USER_PATH.findall(path.read_text(encoding="utf-8"))
+            self.assertEqual(hits[:3], [], f"{path.name} hardcodes a user path: {hits[:3]}")
+
+
+class TestProjectManifests(unittest.TestCase):
+    """A reader must be able to install the two environments and know the licence."""
+
+    def test_render_requirements_pin_every_import(self) -> None:
+        req = (PROJECT_ROOT / "requirements.txt").read_text(encoding="utf-8")
+        for pkg in ("numpy", "matplotlib", "biopython", "requests", "pandas", "rich"):
+            self.assertRegex(req, rf"(?mi)^{pkg}==\S+")
+        self.assertNotRegex(req, r"(?mi)^(torch|peft|transformers)")
+
+    def test_gpu_requirements_pin_the_compute_stack(self) -> None:
+        req = (PROJECT_ROOT / "requirements-gpu.txt").read_text(encoding="utf-8")
+        for pkg in ("torch", "transformers", "peft", "accelerate", "scikit-learn", "scipy", "einops"):
+            self.assertRegex(req, rf"(?mi)^{pkg}==\S+")
+
+    def test_conda_environment_file_names_the_dna_env_and_python_38(self) -> None:
+        env = (PROJECT_ROOT / "environment-dna.yml").read_text(encoding="utf-8")
+        self.assertRegex(env, r"(?m)^name:\s*dna\s*$")
+        self.assertIn("python=3.8", env)
+
+    def test_licence_is_present_and_names_the_author(self) -> None:
+        lic = (PROJECT_ROOT / "LICENSE").read_text(encoding="utf-8")
+        self.assertIn("MIT License", lic)
+        self.assertIn("2026", lic)
+        self.assertIn("Oğuzhan Canbaz", lic)
+
+    def test_readme_documents_both_environments(self) -> None:
+        readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+        for token in ("requirements.txt", "requirements-gpu.txt", "environment-dna.yml", "LICENSE"):
+            self.assertIn(token, readme)
+
+
+@unittest.skipUnless(HAS_MATPLOTLIB, "matplotlib only present in the render environment")
+class TestMethodValidationFigure(unittest.TestCase):
+    """Figure 06 is where the leaky numbers and the honest ones sit side by side."""
+
+    @staticmethod
+    def _bundle() -> Dict[str, Any]:
+        bundle = _build_edge_case_bundle(with_optional_rich_fields=True)
+        bundle["variant_discrimination"] = {
+            "status": "ok",
+            "source": "in_silico_mutagenesis",
+            "n_records": 135,
+            "positive_classes": ["Missense", "Nonsense"],
+            "negative_classes": ["Synonymous"],
+            "metrics_ranked": ["cos_dist", "l2_shift", "delta_pll_per_bp_window", "delta_pll_core_raw"],
+            "metrics": {
+                "cos_dist": {"roc_auc": 0.6402, "mann_whitney_p": 0.013, "n_positive": 99,
+                             "n_negative": 36, "mean_positive": 0.31, "mean_negative": 0.22,
+                             "direction": "higher_is_pathogenic", "mann_whitney_u": 2100.0},
+                "l2_shift": {"roc_auc": 0.6375, "mann_whitney_p": 0.0149, "n_positive": 99,
+                             "n_negative": 36, "mean_positive": 0.9, "mean_negative": 0.7,
+                             "direction": "higher_is_pathogenic", "mann_whitney_u": 2080.0},
+                "delta_pll_per_bp_window": {"roc_auc": 0.5510, "mann_whitney_p": 0.33, "n_positive": 99,
+                                            "n_negative": 36, "mean_positive": -0.004, "mean_negative": -0.001,
+                                            "direction": "lower_is_pathogenic", "mann_whitney_u": 1900.0},
+                "delta_pll_core_raw": {"roc_auc": 0.4202, "mann_whitney_p": 0.347, "n_positive": 99,
+                                       "n_negative": 36, "mean_positive": 0.4, "mean_negative": -0.2,
+                                       "direction": "lower_is_pathogenic", "mann_whitney_u": 1500.0},
+            },
+            "clinical": {"status": "insufficient_classes", "metrics": {}, "metrics_ranked": [], "n_records": 10},
+        }
+        bundle["manifold"]["linear_probe_cds_vs_utr"] = {
+            "status": "ok", "split_strategy": "stratified_group_kfold", "n_groups": 6,
+            "skipped_folds": 0, "cv_folds": 5, "n_samples": 70, "n_cds": 36, "n_utr": 34,
+            "accuracy": 0.74, "macro_f1": 0.73, "mcc": 0.48, "roc_auc": 0.81,
+            "leaky_random_cv": {"status": "ok", "cv_folds": 5, "split_strategy": "random_stratified_kfold",
+                                "accuracy": 0.96, "macro_f1": 0.96, "mcc": 0.91, "roc_auc": 0.992},
+        }
+        return bundle
+
+    def test_discrimination_bar_label_reports_each_metrics_own_sample_size(self) -> None:
+        """ΔPLL metrics are scored on the MLM core only, so they rest on fewer
+        variants than the L2 metrics; one shared 'n=135' caption would hide that."""
+        from bioplatform.visualizations import discrimination_bar_label
+
+        wide = {"roc_auc": 0.6401515, "mann_whitney_p": 0.0130326,
+                "n_positive": 99, "n_negative": 36}
+        narrow = {"roc_auc": 0.5811170, "mann_whitney_p": 0.3394178,
+                  "n_positive": 47, "n_negative": 16}
+        self.assertEqual(discrimination_bar_label(wide), "0.640  (p=0.013, n=135)")
+        self.assertEqual(discrimination_bar_label(narrow), "0.581  (p=0.339, n=63)")
+
+        tiny_p = {"roc_auc": 0.9, "mann_whitney_p": 2.5e-5, "n_positive": 4, "n_negative": 4}
+        self.assertEqual(discrimination_bar_label(tiny_p), "0.900  (p=2.5e-05, n=8)")
+
+        unknown = {"roc_auc": 0.5, "mann_whitney_p": None,
+                   "n_positive": None, "n_negative": None}
+        self.assertEqual(discrimination_bar_label(unknown), "0.500  (p=n/a)")
+
+    def test_method_validation_figure_is_written(self) -> None:
+        from bioplatform.visualizations import plot_method_validation
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "06_metot_dogrulama.png"
+            plot_method_validation(self._bundle(), out)
+            self.assertTrue(out.exists())
+            self.assertGreater(out.stat().st_size, 10000)
+
+    def test_figure_survives_a_bundle_with_no_discrimination_block(self) -> None:
+        from bioplatform.visualizations import plot_method_validation
+
+        bundle = _build_edge_case_bundle(with_optional_rich_fields=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "06_metot_dogrulama.png"
+            plot_method_validation(bundle, out)
+            self.assertTrue(out.exists())
+
+
+class TestDashboardMethodValidationTab(unittest.TestCase):
+    """The dashboard must carry the method-validation story, not just the headline."""
+
+    def test_tab_renders_with_leaky_comparison_and_discrimination(self) -> None:
+        bundle = TestMethodValidationFigure._bundle()
+        with tempfile.TemporaryDirectory() as tmp:
+            html_path = generate_interactive_dashboard(bundle, Path(tmp) / "dash.html")
+            _check_html_js_syntax(html_path)
+            html = html_path.read_text(encoding="utf-8")
+
+            self.assertIn('data-tab="tab-method"', html)
+            self.assertIn('id="tab-method"', html)
+            self.assertIn("Metot Doğrulama", html)
+            # the leaky number and the honest one must both be visible
+            self.assertIn("0.992", html)
+            self.assertIn("0.81", html)
+            # and the best discriminating score must be named
+            self.assertIn("cos_dist", html)
+            self.assertIn("stratified_group_kfold", html)
+
+    def test_discrimination_table_shows_each_metrics_own_n(self) -> None:
+        """Same rule as the figure and the report: the ΔPLL family covers fewer
+        variants, so the tab must not caption every row with one shared n."""
+        bundle = TestMethodValidationFigure._bundle()
+        with tempfile.TemporaryDirectory() as tmp:
+            html_path = generate_interactive_dashboard(bundle, Path(tmp) / "dash.html")
+            _check_html_js_syntax(html_path)
+            html = html_path.read_text(encoding="utf-8")
+
+            header = html[html.index('id="methodDiscTable"'):html.index('id="methodDiscBody"')]
+            self.assertIn("<th>n</th>", header)
+            row_builder = html[html.index("const discBody"):html.index("const limits")]
+            self.assertIn("m.n_positive", row_builder)
+            self.assertIn("m.n_negative", row_builder)
+            # the footnote must not pin one sample size onto every metric
+            self.assertNotIn("n=${disc.n_records}", row_builder)
+
+    def test_tab_degrades_when_the_bundle_has_neither_block(self) -> None:
+        bundle = _build_edge_case_bundle(with_optional_rich_fields=False)
+        bundle.pop("variant_discrimination", None)
+        bundle["manifold"].pop("linear_probe_cds_vs_utr", None)
+        with tempfile.TemporaryDirectory() as tmp:
+            html_path = generate_interactive_dashboard(bundle, Path(tmp) / "dash.html")
+            _check_html_js_syntax(html_path)
+            self.assertIn('id="tab-method"', html_path.read_text(encoding="utf-8"))
+
+
+class TestReportMethodSections(unittest.TestCase):
+    """The reports must state the split, the discrimination result and the limits."""
+
+    def test_markdown_report_carries_the_method_validation_section(self) -> None:
+        bundle = TestMethodValidationFigure._bundle()
+        bundle["lora_benchmark"] = dict(
+            bundle.get("lora_benchmark") or {}, test_genes=["TP53"], val_genes=["INS"],
+            split_strategy="group_shuffle_by_gene",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            md = generate_markdown_report(bundle, Path(tmp) / "yorum.md").read_text(encoding="utf-8")
+            self.assertIn("Metot Doğrulama", md)
+            self.assertIn("0.992", md)          # the leaky number, named as such
+            self.assertIn("cos_dist", md)        # the best discriminating score
+            self.assertIn("stratified_group_kfold", md)
+            self.assertIn("Sınırlar", md)
+
+    def test_discrimination_table_reports_each_metrics_own_n(self) -> None:
+        """The ΔPLL family covers only the MLM core, so its rows rest on fewer
+        variants than the L2 rows; one shared n in the prose would hide that."""
+        bundle = TestMethodValidationFigure._bundle()
+        for name in ("delta_pll_per_bp_window", "delta_pll_core_raw"):
+            bundle["variant_discrimination"]["metrics"][name].update(
+                {"n_positive": 47, "n_negative": 16})
+        with tempfile.TemporaryDirectory() as tmp:
+            md = generate_markdown_report(bundle, Path(tmp) / "yorum.md").read_text(encoding="utf-8")
+            rows = {line.split("|")[1].strip(): line
+                    for line in md.splitlines() if line.startswith("| `")}
+            self.assertIn("135", rows["`cos_dist`"])
+            self.assertIn("63", rows["`delta_pll_per_bp_window`"])
+
+    def test_latex_report_carries_the_same_section(self) -> None:
+        bundle = TestMethodValidationFigure._bundle()
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            res = generate_latex_and_pdf_report(bundle, tdir, tdir / "rapor.tex", compile_pdf=False)
+            tex = Path(res["tex_path"]).read_text(encoding="utf-8")
+            self.assertIn("Metot", tex)
+            self.assertIn("0.992", tex)
+            self.assertIn("cos\\_dist", tex)
+            self.assertNotIn("→", tex)
+            # pdflatex with inputenc/T1 cannot typeset a raw Greek delta
+            self.assertNotIn("Δ", tex)
 
 
 if __name__ == "__main__":
