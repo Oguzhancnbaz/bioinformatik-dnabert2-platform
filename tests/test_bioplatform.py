@@ -590,11 +590,12 @@ class TestGeneratedBundleAndCsvSchema(unittest.TestCase):
             if aln["tv_count"] == 0:
                 self.assertIsNone(aln["ti_tv_ratio"])
 
-        # All 7 CSV tables exist and parse cleanly
+        # All 8 CSV tables exist and parse cleanly
         expected_csvs = {
-            "gen_ozet_tablosu.csv": {"Gen", "Erisim_Kodu", "Kaynak", "BPE_Token_Full", "BPE_Token_CDS", "GC_Yuzde", "Tm_C", "CpG_OE"},
+            "gen_ozet_tablosu.csv": {"Gen", "Erisim_Kodu", "Kaynak", "BPE_Token_Full", "BPE_Token_CDS", "GC_Yuzde", "Tm_NN_Indeks_C", "Tm_Metot", "Tm_NN_40bp_C", "CpG_OE"},
             "klinik_varyant_skorlari.csv": {"ID", "Gen", "DNABERT2_Delta_PLL", "DNABERT2_Delta_Center_LL", "DNABERT2_Local_Max_L2", "BPE_Sinir_Kaymasi"},
-            "ism_mutagenez_tablosu.csv": {"cds_pos", "ref", "alt", "l2_shift", "max_l2_shift", "delta_pll", "bpe_boundary_shift"},
+            "ism_mutagenez_tablosu.csv": {"cds_pos", "ref", "alt", "l2_shift", "max_l2_shift", "delta_pll", "delta_pll_per_bp_window", "delta_pll_core_raw", "bpe_boundary_shift"},
+            "varyant_ayrim_metrikleri.csv": {"Kaynak", "Metrik", "Yon", "ROC_AUC", "Mann_Whitney_U", "Mann_Whitney_p", "n_Patojenik", "n_Sessiz"},
             "dnabert2_benzerlik_matrisi.csv": {"Gen"},
             "ikili_hizalama_ozeti.csv": {"Karsilastirma", "Ozdeslik_Yuzde", "SNP", "InDel", "Nonsense", "Frameshift", "DNABERT2_MaxPool_CosSim"},
             "iki_birey_snp_mlm_skorlari.csv": {"pos", "b1", "b2", "delta_pll", "local_l2_shift", "bpe_boundary_shift"},
@@ -961,6 +962,25 @@ class TestMethodValidationFigure(unittest.TestCase):
         }
         return bundle
 
+    def test_discrimination_bar_label_reports_each_metrics_own_sample_size(self) -> None:
+        """ΔPLL metrics are scored on the MLM core only, so they rest on fewer
+        variants than the L2 metrics; one shared 'n=135' caption would hide that."""
+        from bioplatform.visualizations import discrimination_bar_label
+
+        wide = {"roc_auc": 0.6401515, "mann_whitney_p": 0.0130326,
+                "n_positive": 99, "n_negative": 36}
+        narrow = {"roc_auc": 0.5811170, "mann_whitney_p": 0.3394178,
+                  "n_positive": 47, "n_negative": 16}
+        self.assertEqual(discrimination_bar_label(wide), "0.640  (p=0.013, n=135)")
+        self.assertEqual(discrimination_bar_label(narrow), "0.581  (p=0.339, n=63)")
+
+        tiny_p = {"roc_auc": 0.9, "mann_whitney_p": 2.5e-5, "n_positive": 4, "n_negative": 4}
+        self.assertEqual(discrimination_bar_label(tiny_p), "0.900  (p=2.5e-05, n=8)")
+
+        unknown = {"roc_auc": 0.5, "mann_whitney_p": None,
+                   "n_positive": None, "n_negative": None}
+        self.assertEqual(discrimination_bar_label(unknown), "0.500  (p=n/a)")
+
     def test_method_validation_figure_is_written(self) -> None:
         from bioplatform.visualizations import plot_method_validation
 
@@ -1027,6 +1047,20 @@ class TestReportMethodSections(unittest.TestCase):
             self.assertIn("stratified_group_kfold", md)
             self.assertIn("Sınırlar", md)
 
+    def test_discrimination_table_reports_each_metrics_own_n(self) -> None:
+        """The ΔPLL family covers only the MLM core, so its rows rest on fewer
+        variants than the L2 rows; one shared n in the prose would hide that."""
+        bundle = TestMethodValidationFigure._bundle()
+        for name in ("delta_pll_per_bp_window", "delta_pll_core_raw"):
+            bundle["variant_discrimination"]["metrics"][name].update(
+                {"n_positive": 47, "n_negative": 16})
+        with tempfile.TemporaryDirectory() as tmp:
+            md = generate_markdown_report(bundle, Path(tmp) / "yorum.md").read_text(encoding="utf-8")
+            rows = {line.split("|")[1].strip(): line
+                    for line in md.splitlines() if line.startswith("| `")}
+            self.assertIn("135", rows["`cos_dist`"])
+            self.assertIn("63", rows["`delta_pll_per_bp_window`"])
+
     def test_latex_report_carries_the_same_section(self) -> None:
         bundle = TestMethodValidationFigure._bundle()
         with tempfile.TemporaryDirectory() as tmp:
@@ -1037,6 +1071,8 @@ class TestReportMethodSections(unittest.TestCase):
             self.assertIn("0.992", tex)
             self.assertIn("cos\\_dist", tex)
             self.assertNotIn("→", tex)
+            # pdflatex with inputenc/T1 cannot typeset a raw Greek delta
+            self.assertNotIn("Δ", tex)
 
 
 if __name__ == "__main__":

@@ -980,6 +980,24 @@ def plot_codon_rscu_and_lora(bundle: Dict[str, Any], out_path: Path) -> None:
     plt.close(fig)
 
 
+def discrimination_bar_label(metric: Dict[str, Any]) -> str:
+    """Bar label for Figure 06 Panel B: ROC-AUC, p-value and the metric's own n.
+
+    Each score is measured only on the variants where it is defined: the ΔPLL
+    family is computed over the MLM core window, so it covers fewer variants
+    than the L2 family. Carrying n per bar keeps two bars from being read as
+    if they rested on the same variants.
+    """
+    auc = float(metric["roc_auc"])
+    pv = metric.get("mann_whitney_p")
+    p_txt = "p=n/a" if pv is None else (f"p={pv:.1e}" if pv < 1e-3 else f"p={pv:.3f}")
+    n_pos = metric.get("n_positive")
+    n_neg = metric.get("n_negative")
+    if n_pos is None or n_neg is None:
+        return f"{auc:.3f}  ({p_txt})"
+    return f"{auc:.3f}  ({p_txt}, n={int(n_pos) + int(n_neg)})"
+
+
 def plot_method_validation(bundle: Dict[str, Any], out_path: Path) -> None:
     """Figure 06 — what the methodology fix cost, and what the scores are really worth.
 
@@ -1046,13 +1064,11 @@ def plot_method_validation(bundle: Dict[str, Any], out_path: Path) -> None:
     disc = bundle.get("variant_discrimination") or {}
     ranked = disc.get("metrics_ranked") or []
     if disc.get("status") == "ok" and ranked:
-        n_pos = disc["metrics"][ranked[0]]["n_positive"]
-        n_neg = disc["metrics"][ranked[0]]["n_negative"]
         _style_ax(
             ax_b,
             "B. Varyant Skorlarının Ayrım Gücü",
-            xlabel=f"ROC-AUC  —  ISM n={disc.get('n_records', 0)}: "
-                   f"{n_pos} patojenik vs {n_neg} eşanlamlı  (0.5 = şanstan ayırt edilemez)",
+            xlabel="ROC-AUC  —  ISM patojenik vs eşanlamlı; n = metriğin tanımlı olduğu "
+                   "varyant sayısı  (0.5 = şanstan ayırt edilemez)",
         )
         names = list(reversed(ranked))
         aucs = [float(disc["metrics"][n]["roc_auc"]) for n in names]
@@ -1061,14 +1077,11 @@ def plot_method_validation(bundle: Dict[str, Any], out_path: Path) -> None:
         ax_b.barh(y, aucs, color=colors, edgecolor=BORDER, height=0.62, zorder=3)
         ax_b.axvline(0.5, color=MUTED, linestyle="--", linewidth=1.3, zorder=4)
         for yi, name in enumerate(names):
-            m = disc["metrics"][name]
-            pv = m.get("mann_whitney_p")
-            p_txt = "p=n/a" if pv is None else (f"p={pv:.1e}" if pv < 1e-3 else f"p={pv:.3f}")
-            ax_b.text(aucs[yi] + 0.012, yi, f"{aucs[yi]:.3f}  ({p_txt})",
+            ax_b.text(aucs[yi] + 0.012, yi, discrimination_bar_label(disc["metrics"][name]),
                       va="center", color=TEXT, fontsize=8.6, fontweight="bold")
         ax_b.set_yticks(y)
         ax_b.set_yticklabels(names, color=TEXT, fontsize=9.0)
-        ax_b.set_xlim(0.0, max(0.85, max(aucs) + 0.22))
+        ax_b.set_xlim(0.0, max(0.95, max(aucs) + 0.32))
         ax_b.set_ylim(-0.6, len(names) - 0.4)
     else:
         _draw_empty_panel(ax_b, "B. Varyant Skorlarının Ayrım Gücü",
