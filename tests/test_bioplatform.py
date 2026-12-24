@@ -655,5 +655,35 @@ class TestEvaluationPrimitives(unittest.TestCase):
             self.assertEqual({labels[i] for i in part[k]}, {0, 1})
 
 
+class TestVariantScoringContract(unittest.TestCase):
+    """Window arithmetic that keeps ref/mut PLL comparable across tokenisations."""
+
+    def test_window_pll_normalisation_is_length_matched(self) -> None:
+        from bioplatform.evaluation import window_bp_normalise
+
+        self.assertAlmostEqual(window_bp_normalise(-120.0, 240), -0.5, places=9)
+        self.assertEqual(window_bp_normalise(-120.0, 0), 0.0)
+
+    def test_edge_position_windows_stay_equal_length(self) -> None:
+        from bioplatform.evaluation import variant_window_bounds
+
+        seq_len = 50
+        for pos in (0, 1, 25, 48, 49):
+            lo, hi, center = variant_window_bounds(pos, seq_len, radius=128)
+            self.assertEqual((lo, hi), (0, 50))
+            self.assertEqual(center, pos)
+            self.assertTrue(0 <= center < hi - lo)
+
+    def test_interior_window_is_clipped_symmetrically(self) -> None:
+        from bioplatform.evaluation import variant_window_bounds
+
+        lo, hi, center = variant_window_bounds(500, 2000, radius=128)
+        self.assertEqual((lo, hi), (372, 629))
+        self.assertEqual(center, 128)
+        lo2, hi2, center2 = variant_window_bounds(0, 2000, radius=128)
+        self.assertEqual((lo2, hi2), (0, 129))
+        self.assertEqual(center2, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
