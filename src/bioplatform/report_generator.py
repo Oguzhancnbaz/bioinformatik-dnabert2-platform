@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import subprocess
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 from bioplatform.config import find_pdflatex
 

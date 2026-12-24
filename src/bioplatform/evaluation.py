@@ -30,12 +30,20 @@ def _average_ranks(values: np.ndarray) -> np.ndarray:
     return ranks
 
 
+def _require_finite(values: "np.ndarray", what: str) -> None:
+    """Rank statistics put NaN wherever the sort happens to land, so a silent
+    result would be a number nobody could defend. Refuse instead."""
+    if values.size and not bool(np.isfinite(values).all()):
+        raise ValueError(f"{what} contains NaN or infinite values; cannot rank them")
+
+
 def roc_auc(y_true: Sequence[int], scores: Sequence[float]) -> Optional[float]:
     """Rank-based ROC-AUC. Returns None when only one class is present."""
     y = np.asarray(list(y_true), dtype=int)
     s = np.asarray(list(scores), dtype=float)
     if y.size == 0 or s.size != y.size:
         return None
+    _require_finite(s, "scores")
     positive = y == 1
     n_pos = int(positive.sum())
     n_neg = int(y.size - n_pos)
@@ -57,6 +65,8 @@ def mann_whitney_u(
     """
     x = np.asarray(list(a), dtype=float)
     y = np.asarray(list(b), dtype=float)
+    _require_finite(x, "group a")
+    _require_finite(y, "group b")
     n1 = int(x.size)
     n2 = int(y.size)
     if n1 < 3 or n2 < 3:
@@ -190,8 +200,10 @@ DISCRIMINATION_METRICS: Tuple[Tuple[str, bool], ...] = (
     ("cos_dist", True),
     ("delta_pll_per_bp_window", False),
     ("delta_pll_per_token", False),
+    # delta_pll_core_raw is the self-describing name for the record field
+    # delta_pll: score_variant_zero_shot fills both from one number, so ranking
+    # them separately only printed the same row twice.
     ("delta_pll_core_raw", False),
-    ("delta_pll", False),
 )
 
 _PATHOGENIC_CONSEQUENCES = ("Missense", "Nonsense")
@@ -218,6 +230,15 @@ def _score_metric(
     }
 
 
+def _is_finite_value(value: Any) -> bool:
+    if value is None:
+        return False
+    try:
+        return math.isfinite(float(value))
+    except (TypeError, ValueError):
+        return False
+
+
 def _discriminate(
     labelled: List[Tuple[int, Dict[str, Any]]], min_per_class: int = 3
 ) -> Dict[str, Any]:
@@ -229,11 +250,17 @@ def _discriminate(
 
     metrics: Dict[str, Any] = {}
     for name, higher_is_pathogenic in DISCRIMINATION_METRICS:
+        # A non-finite value is as absent as a missing one: dropping it costs
+        # sample size, while ranking it would invent an AUC.
         positives = [
-            float(vals[name]) for lab, vals in labelled if lab == 1 and vals.get(name) is not None
+            float(vals[name])
+            for lab, vals in labelled
+            if lab == 1 and _is_finite_value(vals.get(name))
         ]
         negatives = [
-            float(vals[name]) for lab, vals in labelled if lab == 0 and vals.get(name) is not None
+            float(vals[name])
+            for lab, vals in labelled
+            if lab == 0 and _is_finite_value(vals.get(name))
         ]
         if len(positives) < min_per_class or len(negatives) < min_per_class:
             continue

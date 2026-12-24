@@ -628,6 +628,45 @@ class TestGeneratedBundleAndCsvSchema(unittest.TestCase):
 class TestEvaluationPrimitives(unittest.TestCase):
     """Pure numpy-only split and discrimination primitives (no scipy/sklearn)."""
 
+    def test_the_same_quantity_is_not_ranked_twice(self) -> None:
+        """score_variant_zero_shot fills delta_pll and delta_pll_core_raw from one
+        number, so scoring both produced two identical rows in every report."""
+        from bioplatform.evaluation import DISCRIMINATION_METRICS, _discriminate
+
+        names = [name for name, _ in DISCRIMINATION_METRICS]
+        self.assertIn("delta_pll_core_raw", names)
+        self.assertNotIn("delta_pll", names)
+
+        labelled = [
+            (1, {"delta_pll": 0.9 + i, "delta_pll_core_raw": 0.9 + i}) for i in range(3)
+        ] + [(0, {"delta_pll": 0.1 + i, "delta_pll_core_raw": 0.1 + i}) for i in range(3)]
+        res = _discriminate(labelled, min_per_class=3)
+        self.assertEqual(list(res["metrics"]), ["delta_pll_core_raw"])
+
+    def test_roc_auc_refuses_non_finite_scores_instead_of_ranking_them(self) -> None:
+        """A NaN sorts arbitrarily, so a silent AUC would be a made-up number."""
+        with self.assertRaises(ValueError):
+            roc_auc([1, 1, 0, 0], [0.9, float("nan"), 0.2, 0.1])
+        with self.assertRaises(ValueError):
+            roc_auc([1, 1, 0, 0], [0.9, float("inf"), 0.2, 0.1])
+
+    def test_mann_whitney_refuses_non_finite_scores(self) -> None:
+        with self.assertRaises(ValueError):
+            mann_whitney_u([0.9, float("nan"), 0.8], [0.2, 0.1, 0.3])
+
+    def test_discrimination_drops_a_non_finite_value_like_a_missing_one(self) -> None:
+        """The pipeline must degrade to a smaller n, not crash and not invent an AUC."""
+        from bioplatform.evaluation import _discriminate
+
+        labelled = [(1, {"l2_shift": 0.9 + i}) for i in range(4)]
+        labelled += [(0, {"l2_shift": 0.1 + i}) for i in range(3)]
+        labelled[0][1]["l2_shift"] = float("nan")
+
+        res = _discriminate(labelled, min_per_class=3)
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["metrics"]["l2_shift"]["n_positive"], 3)
+        self.assertEqual(res["metrics"]["l2_shift"]["n_negative"], 3)
+
     def test_grouped_split_never_shares_a_group(self) -> None:
         groups = ["TP53"] * 8 + ["HBB"] * 6 + ["INS"] * 6 + ["HBD"] * 6
         labels = ([1] * 4 + [0] * 4) * 1 + ([1] * 3 + [0] * 3) * 3
@@ -827,6 +866,20 @@ class TestMeltingTemperatureLabelling(unittest.TestCase):
         self.assertEqual(res["tm_method"], "wallace_rule")
         self.assertEqual(res["tm_c"], 30.0)  # 2*(A+T=5) + 4*(G+C=5)
         self.assertIsNone(res["tm_nn_40bp"])
+
+    def test_method_notes_are_turkish_like_every_other_generated_string(self) -> None:
+        """The notes reach yorum.md, the PDF and the CSV, all of which are Turkish."""
+        from bioplatform.genomics import TM_METHOD_NOTES
+
+        for key, note in TM_METHOD_NOTES.items():
+            with self.subTest(method=key):
+                self.assertNotRegex(
+                    note,
+                    r"(?i)\b(the|over|whole|sequence|value|not|under|present|unavailable)\b",
+                )
+        self.assertIn("oligonükleotit", TM_METHOD_NOTES["nearest_neighbor_whole_sequence"])
+        self.assertIn("Wallace", TM_METHOD_NOTES["wallace_rule"])
+        self.assertIn("tanımsız", TM_METHOD_NOTES["undefined_no_unambiguous_bases"])
 
     def test_ambiguous_bases_are_dropped_not_counted(self) -> None:
         from bioplatform.genomics import compute_tm_annotated

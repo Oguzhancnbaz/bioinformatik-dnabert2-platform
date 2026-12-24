@@ -79,7 +79,7 @@ TP53 Kontrol (p.Arg175=, Sessiz) & TP53 & c.525C>T & CGC$\rightarrow$CGT & -1.90
 \begin{itemize}
     \item \textbf{PCA Manifold ve Biyofizik İlişkisi:} 70 adet 192-bp pencere üzerinde açıklanan varyans \%22.8 (PC1) + \%8.2 (PC2) + \%4.2 (PC3) olup, PC1 yerel GC\% ile Pearson $r=+0.457$ ($p=7e-05$), PC2 yerel GC\% ile $r=+0.819$ ve CpG O/E ile Spearman $\rho=+0.264$ korelasyon göstermektedir.
   \item \textbf{Dondurulmuş DNABERT-2 Lineer Prob (CDS vs UTR, 5-Kat, gen dışarıda-bırakmalı):} Accuracy=0.871, Macro-F1=0.871, MCC=0.743, ROC-AUC=0.943 ($n=70$, CDS=36, UTR=34).
-  \item \textbf{PEFT LoRA İnce Ayar ($r=8$, eğitilebilir=\%0.389, süre=30.21s, tepe VRAM=806 MB):} Test Accuracy=0.600, Macro-F1=0.558, MCC=0.236, ROC-AUC=0.760. Yerel \texttt{DNABERT\_2} \texttt{sample\_data} kıyaslaması: Test Acc=0.733, F1=0.659, MCC=0.480.
+  \item \textbf{PEFT LoRA İnce Ayar ($r=8$, eğitilebilir=\%0.389, süre=30.77s, tepe VRAM=806 MB):} Test Accuracy=0.600, Macro-F1=0.558, MCC=0.236, ROC-AUC=0.760. Yerel \texttt{DNABERT\_2} \texttt{sample\_data} kıyaslaması: Test Acc=0.733, F1=0.659, MCC=0.480.
   \item \textbf{Hiyerarşik CDS Kümeleme:} \texttt{HBA1 -> HBB -> HBD -> INS -> TP53 -> CDKN1A} (en yakın CDS çifti: \textbf{TP53--CDKN1A} cos=0.9681; en uzak: \textbf{TP53--HBA1} cos=0.7884).
 \end{itemize}
 
@@ -109,7 +109,7 @@ TP53 Kontrol (p.Arg175=, Sessiz) & TP53 & c.525C>T & CGC$\rightarrow$CGT & -1.90
 \section{Metot Doğrulama ve Bilinen Sınırlar}
 \begin{itemize}
     \item \textbf{Sızıntı Düzeltmesi:} Kayan pencereler 128\,bp / 40\,bp adımla üretildiği için komşu pencereler 88\,bp örtüşür; rastgele bölme aynı transkripti hem eğitime hem teste koyar. Rastgele kat $\rightarrow$ gen dışarıda-bırakmalı geçişinde Accuracy: 0.957 $\rightarrow$ 0.871 (-0.086), Macro-F1: 0.957 $\rightarrow$ 0.871 (-0.086), MCC: 0.915 $\rightarrow$ 0.743 (-0.172), ROC-AUC: 0.992 $\rightarrow$ 0.943 (-0.049). Bölme stratejisi: \texttt{stratified\_group\_kfold}, 6 gen, 0 kat atlandı.
-  \item \textbf{Varyant Skorlarının Ayrım Gücü:} ISM taraması 135 varyant üretti; her skor yalnızca tanımlı olduğu varyantlar üzerinde ölçülür ($\Delta$PLL ailesi MLM çekirdek penceresiyle sınırlıdır), bu yüzden $n$ skordan skora değişir: \texttt{cos\_dist} AUC=0.640 ($n=135$); \texttt{l2\_shift} AUC=0.637 ($n=135$); \texttt{max\_l2\_shift} AUC=0.604 ($n=135$); \texttt{delta\_pll\_per\_bp\_window} AUC=0.581 ($n=63$); \texttt{delta\_pll} AUC=0.420 ($n=63$); \texttt{delta\_pll\_core\_raw} AUC=0.420 ($n=63$). ROC-AUC $=0.5$ şans düzeyidir.
+  \item \textbf{Varyant Skorlarının Ayrım Gücü:} ISM taraması 135 varyant üretti; her skor yalnızca tanımlı olduğu varyantlar üzerinde ölçülür ($\Delta$PLL ailesi MLM çekirdek penceresiyle sınırlıdır), bu yüzden $n$ skordan skora değişir: \texttt{cos\_dist} AUC=0.640 ($n=135$); \texttt{l2\_shift} AUC=0.637 ($n=135$); \texttt{max\_l2\_shift} AUC=0.604 ($n=135$); \texttt{delta\_pll\_per\_bp\_window} AUC=0.581 ($n=63$); \texttt{delta\_pll\_core\_raw} AUC=0.420 ($n=63$). ROC-AUC $=0.5$ şans düzeyidir.
   \item \textbf{Sınır:} Klinik varyant paneli için ayrım istatistiği hesaplanamadı (\texttt{insufficient\_classes}): eşanlamlı kontrol sayısı sınıf başına üçün altındadır.
   \item \textbf{Sınır:} $T_m^{NN}$ indeksi çok-kilobaz transkriptlere uygulanan nearest-neighbor değeridir, fiziksel bir erime sıcaklığı değildir; yorumlanabilir büyüklük 40\,bp oligo medyanıdır.
   \item \textbf{Sınır:} Tüm skorlar sıfır-atış temel çizgileridir; klinik karar desteği değildir.

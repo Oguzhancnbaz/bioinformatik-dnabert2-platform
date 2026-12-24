@@ -1,6 +1,6 @@
 # Çoklu Gen Biyofiziksel Analizi, Klinik Varyant Skorlaması ve DNABERT-2 Derin Genomik Çalışması
 
-> **Otomatik Bilimsel Rapor** • Oluşturulma: `2026-12-25T00:09:57` • Donanım: `NVIDIA GeForce GTX 1650` (PyTorch `1.13.1+cu117`) • Model: `zhihan1996/DNABERT-2-117M`
+> **Otomatik Bilimsel Rapor** • Oluşturulma: `2026-12-25T00:58:27` • Donanım: `NVIDIA GeForce GTX 1650` (PyTorch `1.13.1+cu117`) • Model: `zhihan1996/DNABERT-2-117M`
 
 ## 1. Çalışmanın Amacı ve Yeniden Tasarım Mimarisi
 
@@ -40,10 +40,10 @@ Bu çalışma, bilgisayarda kurulu tüm bioinformatik ve derin öğrenme bileşe
 - **Temsil Havuzlama Karşılaştırması (CDS vs UTR):** Mean-Pool AUC=`0.943`, Max-Pool AUC=`0.816`, Mean+Max Birleşimi AUC=`0.942`.
 
 ### PEFT LoRA İnce Ayar Sonucu (NVIDIA GeForce GTX 1650)
-- **Parametre Verimliliği:** DNABERT-2'nin `Wqkv, dense` doğrusal projeksiyon katmanlarına `r=8, alpha=16` LoRA adaptörü eklenerek toplam `117,526,276` parametrenin yalnızca **`457,732` (%0.389)** kadarı eğitilmiştir (`30.21 sn`, tepe VRAM: `806 MB`).
+- **Parametre Verimliliği:** DNABERT-2'nin `Wqkv, dense` doğrusal projeksiyon katmanlarına `r=8, alpha=16` LoRA adaptörü eklenerek toplam `117,526,276` parametrenin yalnızca **`457,732` (%0.389)** kadarı eğitilmiştir (`30.77 sn`, tepe VRAM: `806 MB`).
 - **Test Performansı (CDS vs UTR):** **Accuracy = 0.600**, **Macro-F1 = 0.558**, **MCC = 0.236**, **ROC-AUC = 0.760**.
 - **Kaydedilen LoRA Adaptörü:** `results/lora_adapter/cds_vs_utr` (`1801.1 KB`).
-- **Yerel `DNABERT_2` Reposu Doğrulaması:** `~/DNABERT_2` (`sample_data` bölünmeleri: `{'train': 15, 'dev': 15, 'test': 15}`). `sample_data` PEFT LoRA kıyaslaması: **Test Acc = 0.733**, **Macro-F1 = 0.659**, **MCC = 0.480** (`8.37 sn`).
+- **Yerel `DNABERT_2` Reposu Doğrulaması:** `~/DNABERT_2` (`sample_data` bölünmeleri: `{'train': 15, 'dev': 15, 'test': 15}`). `sample_data` PEFT LoRA kıyaslaması: **Test Acc = 0.733**, **Macro-F1 = 0.659**, **MCC = 0.480** (`8.67 sn`).
 
 ---
 
@@ -112,7 +112,6 @@ In-silico mutagenez taramasında `135` varyant üretildi (patojenik: Missense, N
 | `l2_shift` | yüksek = patojenik | **0.637** | 135 (99 / 36) | 2272.0 | 0.015 |
 | `max_l2_shift` | yüksek = patojenik | **0.604** | 135 (99 / 36) | 2152.0 | 0.066 |
 | `delta_pll_per_bp_window` | düşük = patojenik | **0.581** | 63 (47 / 16) | 437.0 | 0.339 |
-| `delta_pll` | düşük = patojenik | **0.420** | 63 (47 / 16) | 316.0 | 0.347 |
 | `delta_pll_core_raw` | düşük = patojenik | **0.420** | 63 (47 / 16) | 316.0 | 0.347 |
 
 En güçlü ayrım `cos_dist` metriğindedir (ROC-AUC = **0.640**). Tokenizasyondan bağımsız hale getirilmiş `delta_pll_per_bp_window` ile eski, karşılaştırılamaz `delta_pll_core_raw` değeri birlikte raporlanır; ikincisi yalnızca tanısal amaçlıdır ve manşet olarak kullanılmaz.
