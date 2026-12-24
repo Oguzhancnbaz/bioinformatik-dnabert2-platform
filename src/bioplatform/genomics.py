@@ -32,14 +32,19 @@ TM_OLIGO_WINDOW_BP = 40
 
 TM_METHOD_NOTES = {
     "nearest_neighbor_whole_sequence": (
-        "BioPython Tm_NN over the whole sequence. The nearest-neighbour model is "
-        "parameterised for short oligonucleotides, so this value is a sequence-composition "
-        "index for a multi-kb transcript, not a physical melting temperature. "
-        f"Use tm_nn_40bp for the {TM_OLIGO_WINDOW_BP} bp oligo Tm."
+        "BioPython Tm_NN, dizinin tamamı üzerinde. En-yakın-komşu modeli kısa "
+        "oligonükleotitler için parametrelendirilmiştir; bu nedenle kilobaz "
+        "ölçeğindeki bir transkript için bu sayı fiziksel bir erime sıcaklığı "
+        "değil, dizi bileşimi indeksidir. "
+        f"Oligo Tm'si için {TM_OLIGO_WINDOW_BP} bp pencereli tm_nn_40bp alanını kullanın."
     ),
-    "wallace_rule": "Wallace rule 2(A+T)+4(G+C); valid only for oligos under 14 bp.",
-    "gc_fraction_fallback": "GC-fraction formula 64.9 + 0.41*GC% - 650/N (Tm_NN unavailable).",
-    "undefined_no_unambiguous_bases": "No A/T/G/C bases present; Tm is undefined.",
+    "wallace_rule": (
+        "Wallace kuralı 2(A+T)+4(G+C); yalnızca 14 bp altındaki oligolar için geçerlidir."
+    ),
+    "gc_fraction_fallback": (
+        "GC-oranı formülü 64.9 + 0.41*GC% - 650/N (Tm_NN kullanılamadığı için)."
+    ),
+    "undefined_no_unambiguous_bases": "Hiç A/T/G/C bazı yok; Tm tanımsızdır.",
 }
 
 

@@ -1,10 +1,10 @@
 {
   "task": "cds_vs_utr",
-  "saved_at": "2026-12-25T00:09:49",
+  "saved_at": "2026-12-25T00:58:18",
   "model_name": "zhihan1996/DNABERT-2-117M",
   "device": "cuda",
   "peak_vram_mb": 806.1,
-  "elapsed_sec": 30.21,
+  "elapsed_sec": 30.77,
   "lora_r": 8,
   "lora_alpha": 16,
   "lora_dropout": 0.05,
