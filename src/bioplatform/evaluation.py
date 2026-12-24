@@ -182,6 +182,117 @@ def grouped_split_indices(
     }
 
 
+# Metric name -> whether a pathogenic variant is expected to score HIGHER.
+# Representation-shift metrics grow with disruption; likelihood metrics fall.
+DISCRIMINATION_METRICS: Tuple[Tuple[str, bool], ...] = (
+    ("l2_shift", True),
+    ("max_l2_shift", True),
+    ("cos_dist", True),
+    ("delta_pll_per_bp_window", False),
+    ("delta_pll_per_token", False),
+    ("delta_pll_core_raw", False),
+    ("delta_pll", False),
+)
+
+_PATHOGENIC_CONSEQUENCES = ("Missense", "Nonsense")
+_SILENT_CONSEQUENCES = ("Synonymous",)
+
+
+def _score_metric(
+    positives: List[float], negatives: List[float], higher_is_pathogenic: bool
+) -> Dict[str, Any]:
+    signed_pos = positives if higher_is_pathogenic else [-v for v in positives]
+    signed_neg = negatives if higher_is_pathogenic else [-v for v in negatives]
+    y = [1] * len(signed_pos) + [0] * len(signed_neg)
+    auc = roc_auc(y, signed_pos + signed_neg)
+    u, p = mann_whitney_u(signed_pos, signed_neg)
+    return {
+        "roc_auc": auc,
+        "mann_whitney_u": u,
+        "mann_whitney_p": p,
+        "n_positive": len(positives),
+        "n_negative": len(negatives),
+        "mean_positive": float(np.mean(positives)) if positives else None,
+        "mean_negative": float(np.mean(negatives)) if negatives else None,
+        "direction": "higher_is_pathogenic" if higher_is_pathogenic else "lower_is_pathogenic",
+    }
+
+
+def _discriminate(
+    labelled: List[Tuple[int, Dict[str, Any]]], min_per_class: int = 3
+) -> Dict[str, Any]:
+    """Score every available metric on a list of ``(label, values)`` pairs."""
+    n_pos = sum(1 for lab, _ in labelled if lab == 1)
+    n_neg = sum(1 for lab, _ in labelled if lab == 0)
+    if n_pos < min_per_class or n_neg < min_per_class:
+        return {"status": "insufficient_classes", "metrics": {}, "metrics_ranked": []}
+
+    metrics: Dict[str, Any] = {}
+    for name, higher_is_pathogenic in DISCRIMINATION_METRICS:
+        positives = [
+            float(vals[name]) for lab, vals in labelled if lab == 1 and vals.get(name) is not None
+        ]
+        negatives = [
+            float(vals[name]) for lab, vals in labelled if lab == 0 and vals.get(name) is not None
+        ]
+        if len(positives) < min_per_class or len(negatives) < min_per_class:
+            continue
+        metrics[name] = _score_metric(positives, negatives, higher_is_pathogenic)
+
+    if not metrics:
+        return {"status": "no_usable_metrics", "metrics": {}, "metrics_ranked": []}
+
+    ranked = sorted(
+        metrics,
+        key=lambda k: (-(metrics[k]["roc_auc"] if metrics[k]["roc_auc"] is not None else 0.0), k),
+    )
+    return {
+        "status": "ok",
+        "n_positive": n_pos,
+        "n_negative": n_neg,
+        "metrics": metrics,
+        "metrics_ranked": ranked,
+    }
+
+
+def build_variant_discrimination(
+    ism_records: Sequence[Dict[str, Any]],
+    clinical_variants: Sequence[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Measure how well each score separates pathogenic variants from silent ones.
+
+    The in-silico mutagenesis scan supplies the sample size (every position
+    labelled Synonymous / Missense / Nonsense); the clinical panel is scored
+    separately because it is small and hand-curated.
+    """
+    labelled: List[Tuple[int, Dict[str, Any]]] = []
+    for rec in ism_records:
+        consequence = rec.get("consequence")
+        if consequence in _PATHOGENIC_CONSEQUENCES:
+            labelled.append((1, rec))
+        elif consequence in _SILENT_CONSEQUENCES:
+            labelled.append((0, rec))
+
+    result = _discriminate(labelled)
+    result["source"] = "in_silico_mutagenesis"
+    result["n_records"] = len(labelled)
+    result["positive_classes"] = list(_PATHOGENIC_CONSEQUENCES)
+    result["negative_classes"] = list(_SILENT_CONSEQUENCES)
+
+    clinical_labelled: List[Tuple[int, Dict[str, Any]]] = []
+    for var in clinical_variants:
+        category = str(var.get("category", ""))
+        scores = var.get("scores", {})
+        if category.startswith("Patojenik"):
+            clinical_labelled.append((1, scores))
+        elif "Kontrol" in category:
+            clinical_labelled.append((0, scores))
+    result["clinical"] = _discriminate(clinical_labelled)
+    result["clinical"]["n_records"] = len(clinical_labelled)
+
+    return result
+
+
 def build_cds_utr_windows(
     genes: Sequence[Dict[str, Any]],
     window_bp: int = 128,

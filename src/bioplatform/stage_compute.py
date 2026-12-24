@@ -23,6 +23,7 @@ from bioplatform.config import (
     load_study_config,
 )
 from bioplatform.dnabert_engine import DNABERT2Engine
+from bioplatform.evaluation import build_variant_discrimination
 from bioplatform.genomics import apply_cds_point_mutation, extract_gene_architecture
 from bioplatform.lora_benchmark import run_lora_cds_vs_utr_benchmark
 from bioplatform.ncbi_fetcher import fetch_gene_panel, load_fasta_pair
@@ -241,6 +242,21 @@ def run_compute_stage(
             f"(Mann-Whitney p={st['mann_whitney_p']:.4f}, pll_core_radius={ism_result['pll_core_radius']})"
         )
 
+    # Which score actually separates pathogenic variants from silent ones?
+    variant_discrimination = build_variant_discrimination(
+        ism_result["records"] if ism_result else [],
+        clinical_results,
+    )
+    if variant_discrimination["status"] == "ok":
+        best = variant_discrimination["metrics_ranked"][0]
+        bm = variant_discrimination["metrics"][best]
+        print(
+            f"  - Varyant ayrimi (n={variant_discrimination['n_records']}): en iyi metrik "
+            f"{best} ROC-AUC={bm['roc_auc']:.4f} (Mann-Whitney p={bm['mann_whitney_p']:.4g})"
+        )
+    else:
+        print(f"  - Varyant ayrimi: {variant_discrimination['status']}")
+
     # Built-in evolutionary & clinical pairwise alignments + custom-panel fallback + two-person FASTA
     alignments: Dict[str, Any] = {}
     if "HBB" in gene_map and "HBD" in gene_map:
@@ -434,6 +450,7 @@ def run_compute_stage(
         "manifold": manifold,
         "clinical_variants": clinical_results,
         "ism": ism_result,
+        "variant_discrimination": variant_discrimination,
         "alignments": alignments,
         "lora_benchmark": lora_result,
     }
@@ -513,7 +530,9 @@ def run_compute_stage(
 
     ism_cols = [
         "cds_pos", "codon_num", "ref", "alt", "ref_aa", "mut_aa", "consequence",
-        "l2_shift", "max_l2_shift", "cos_dist", "delta_pll", "delta_pll_per_bp",
+        "l2_shift", "max_l2_shift", "cos_dist",
+        "delta_pll_per_bp_window", "delta_pll_core_raw",
+        "delta_pll", "delta_pll_per_bp",
         "delta_center_ll", "bpe_boundary_shift",
     ]
     _write_csv(
@@ -521,6 +540,29 @@ def run_compute_stage(
         ism_result["records"] if ism_result else [],
         fieldnames=ism_cols,
     )
+
+    disc_cols = [
+        "Kaynak", "Metrik", "Yon", "ROC_AUC", "Mann_Whitney_U", "Mann_Whitney_p",
+        "n_Patojenik", "n_Sessiz", "Ortalama_Patojenik", "Ortalama_Sessiz",
+    ]
+    disc_rows = []
+    for source_key, source_label in (("", "ISM"), ("clinical", "Klinik panel")):
+        block = variant_discrimination[source_key] if source_key else variant_discrimination
+        for name in block.get("metrics_ranked", []):
+            m = block["metrics"][name]
+            disc_rows.append({
+                "Kaynak": source_label,
+                "Metrik": name,
+                "Yon": m["direction"],
+                "ROC_AUC": m["roc_auc"],
+                "Mann_Whitney_U": m["mann_whitney_u"],
+                "Mann_Whitney_p": m["mann_whitney_p"],
+                "n_Patojenik": m["n_positive"],
+                "n_Sessiz": m["n_negative"],
+                "Ortalama_Patojenik": m["mean_positive"],
+                "Ortalama_Sessiz": m["mean_negative"],
+            })
+    _write_csv(TABLES_DIR / "varyant_ayrim_metrikleri.csv", disc_rows, fieldnames=disc_cols)
 
     sim_rows = []
     syms = manifold["symbols"]

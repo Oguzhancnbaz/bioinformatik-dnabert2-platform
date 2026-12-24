@@ -748,5 +748,61 @@ class TestLoraSplitHygiene(unittest.TestCase):
         self.assertEqual(gene_sets["val"] & gene_sets["test"], set())
 
 
+class TestVariantDiscrimination(unittest.TestCase):
+    """Does any score actually separate pathogenic variants from silent ones?"""
+
+    @staticmethod
+    def _records() -> list:
+        # l2_shift separates perfectly; the likelihood metric does not.
+        pos_pll = [-0.8, 0.5, -0.3, 0.9, -0.1, 0.4]
+        neg_pll = [0.1, -0.6, 0.7, -0.2, 0.3, -0.5]
+        recs = [
+            {"consequence": "Missense", "l2_shift": 0.9, "delta_pll_per_bp_window": v}
+            for v in pos_pll
+        ]
+        recs += [
+            {"consequence": "Synonymous", "l2_shift": 0.2, "delta_pll_per_bp_window": v}
+            for v in neg_pll
+        ]
+        return recs
+
+    def test_ranks_metrics_and_reports_counts(self) -> None:
+        from bioplatform.evaluation import build_variant_discrimination
+
+        res = build_variant_discrimination(self._records(), [])
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(res["metrics"]["l2_shift"]["n_positive"], 6)
+        self.assertEqual(res["metrics"]["l2_shift"]["n_negative"], 6)
+        self.assertAlmostEqual(res["metrics"]["l2_shift"]["roc_auc"], 1.0, places=6)
+        self.assertEqual(res["metrics_ranked"][0], "l2_shift")
+        self.assertLess(res["metrics"]["delta_pll_per_bp_window"]["roc_auc"], 0.9)
+
+    def test_single_class_returns_status_not_nan(self) -> None:
+        from bioplatform.evaluation import build_variant_discrimination
+
+        recs = [
+            {"consequence": "Synonymous", "l2_shift": 0.2, "delta_pll_per_bp_window": 0.1}
+            for _ in range(6)
+        ]
+        res = build_variant_discrimination(recs, [])
+        self.assertEqual(res["status"], "insufficient_classes")
+        self.assertEqual(res["metrics"], {})
+
+    def test_clinical_variants_are_scored_separately(self) -> None:
+        from bioplatform.evaluation import build_variant_discrimination
+
+        clinical = [
+            {"category": "Patojenik Missense", "scores": {"l2_shift": 0.8 + i * 0.01}}
+            for i in range(4)
+        ] + [
+            {"category": "Eşanlamlı Kontrol", "scores": {"l2_shift": 0.1 + i * 0.01}}
+            for i in range(3)
+        ]
+        res = build_variant_discrimination(self._records(), clinical)
+        self.assertEqual(res["clinical"]["status"], "ok")
+        self.assertEqual(res["clinical"]["metrics"]["l2_shift"]["n_positive"], 4)
+        self.assertAlmostEqual(res["clinical"]["metrics"]["l2_shift"]["roc_auc"], 1.0, places=6)
+
+
 if __name__ == "__main__":
     unittest.main()
