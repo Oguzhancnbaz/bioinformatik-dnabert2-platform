@@ -685,5 +685,29 @@ class TestVariantScoringContract(unittest.TestCase):
         self.assertEqual(center2, 0)
 
 
+class TestGroupedProbeContract(unittest.TestCase):
+    """Probe cross-validation must declare how it split and never share a gene."""
+
+    def test_probe_result_schema_declares_split_strategy(self) -> None:
+        from bioplatform.evaluation import summarise_probe_split
+
+        res = summarise_probe_split(
+            groups=["TP53"] * 6 + ["HBB"] * 6 + ["HBD"] * 6 + ["INS"] * 6,
+            labels=[1, 1, 1, 0, 0, 0] * 4,
+            n_splits=4,
+            seed=42,
+        )
+        self.assertEqual(res["status"], "ok")
+        self.assertIn(res["split_strategy"], ("leave_one_group_out", "stratified_group_kfold"))
+        self.assertEqual(res["n_groups"], 4)
+        self.assertIsInstance(res["skipped_folds"], int)
+
+    def test_probe_degrades_on_two_gene_panel(self) -> None:
+        from bioplatform.evaluation import summarise_probe_split
+
+        res = summarise_probe_split(["TP53"] * 6 + ["HBB"] * 6, [1, 1, 1, 0, 0, 0] * 2, n_splits=5, seed=42)
+        self.assertEqual(res["status"], "insufficient_groups")
+
+
 if __name__ == "__main__":
     unittest.main()
