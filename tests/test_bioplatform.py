@@ -842,5 +842,54 @@ class TestMeltingTemperatureLabelling(unittest.TestCase):
         self.assertEqual(res["tm_c"], 0.0)
 
 
+# Any absolute home-directory path, on Windows or POSIX, carries a username.
+ABSOLUTE_USER_PATH = re.compile(
+    r"(?:[A-Za-z]:[\\/]{1,2}Users[\\/]{1,2}[^\\/\s\"']+)|(?:/(?:home|Users)/[^/\s\"']+)"
+)
+
+
+class TestPathPrivacy(unittest.TestCase):
+    """No generated output may carry the operator's username."""
+
+    def test_project_paths_become_repo_relative(self) -> None:
+        from bioplatform.config import PROJECT_ROOT, repo_relative
+
+        self.assertEqual(
+            repo_relative(PROJECT_ROOT / "configs" / "study_config.json"),
+            "configs/study_config.json",
+        )
+
+    def test_home_paths_become_tilde_paths(self) -> None:
+        from bioplatform.config import repo_relative
+
+        self.assertEqual(repo_relative(Path.home() / "DNABERT_2"), "~/DNABERT_2")
+
+    def test_unrelated_paths_keep_only_the_basename(self) -> None:
+        from bioplatform.config import repo_relative
+
+        self.assertEqual(repo_relative(Path("D:/elsewhere/deep/thing.txt")), "thing.txt")
+        self.assertEqual(repo_relative(None), "")
+
+    def test_no_generated_output_contains_an_absolute_user_path(self) -> None:
+        targets = [BUNDLE_PATH, RESULTS_DIR / "genomik_dashboard.html"]
+        targets += sorted(TABLES_DIR.glob("*.csv"))
+        targets += sorted((RESULTS_DIR / "lora_adapter").glob("*/metrics.json"))
+        checked = 0
+        for path in targets:
+            if not path.exists():
+                continue
+            checked += 1
+            hits = ABSOLUTE_USER_PATH.findall(path.read_text(encoding="utf-8", errors="replace"))
+            self.assertEqual(
+                hits[:3], [], f"{path.name} leaks an absolute user path: {hits[:3]}"
+            )
+        self.assertGreater(checked, 0, "no generated outputs were available to scan")
+
+    def test_source_tree_has_no_hardcoded_user_path(self) -> None:
+        for path in sorted((PROJECT_ROOT / "src").rglob("*.py")):
+            hits = ABSOLUTE_USER_PATH.findall(path.read_text(encoding="utf-8"))
+            self.assertEqual(hits[:3], [], f"{path.name} hardcodes a user path: {hits[:3]}")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -20,7 +20,7 @@ from sklearn.model_selection import train_test_split
 from torch.utils.data import DataLoader, Dataset
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-from bioplatform.config import EXTERNAL_DNABERT2_REPO, LORA_ADAPTER_DIR
+from bioplatform.config import EXTERNAL_DNABERT2_REPO, LORA_ADAPTER_DIR, repo_relative
 from bioplatform.evaluation import build_cds_utr_windows, disjoint_group_partition
 
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -86,11 +86,11 @@ def _load_csv_split(path: Path) -> Tuple[List[str], List[int]]:
 
 
 def _inspect_external_dnabert2_sample() -> Dict[str, Any]:
-    """Inspect C:\\Users\\oguzh\\DNABERT_2 repo structure and sample_data split hygiene."""
+    """Inspect the external DNABERT_2 checkout (see config.EXTERNAL_DNABERT2_REPO) and its sample_data split hygiene."""
     sample_dir = EXTERNAL_DNABERT2_REPO / "sample_data"
     finetune_script = EXTERNAL_DNABERT2_REPO / "finetune" / "train.py"
     info: Dict[str, Any] = {
-        "repo_path": str(EXTERNAL_DNABERT2_REPO),
+        "repo_path": repo_relative(EXTERNAL_DNABERT2_REPO),
         "repo_found": EXTERNAL_DNABERT2_REPO.exists(),
         "finetune_script_found": finetune_script.exists(),
         "sample_data_found": sample_dir.exists(),
@@ -364,7 +364,7 @@ def _train_and_eval_lora(
             saved_paths = sorted(p for p in save_dir.iterdir() if p.is_file())
             adapter_files = [p.name for p in saved_paths]
             adapter_size_kb = round(sum(p.stat().st_size for p in saved_paths) / 1024.0, 1)
-            adapter_dir_str = str(save_dir)
+            adapter_dir_str = repo_relative(save_dir)
 
         return {
             "status": "ok",
@@ -395,7 +395,7 @@ def _run_external_dnabert2_sample_benchmark(
     lora_cfg: Dict[str, Any],
     adapter_root: Path,
 ) -> Dict[str, Any]:
-    """Run a lightweight PEFT LoRA benchmark on C:\\Users\\oguzh\\DNABERT_2\\sample_data."""
+    """Run a lightweight PEFT LoRA benchmark on the external DNABERT_2 checkout's sample_data."""
     sample_dir = EXTERNAL_DNABERT2_REPO / "sample_data"
     train_p = sample_dir / "train.csv"
     dev_p = sample_dir / "dev.csv"

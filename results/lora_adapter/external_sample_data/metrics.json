@@ -1,10 +1,10 @@
 {
   "task": "external_dnabert2_sample_data",
-  "saved_at": "2026-12-15T14:11:12",
+  "saved_at": "2026-12-15T14:22:27",
   "model_name": "zhihan1996/DNABERT-2-117M",
   "device": "cuda",
   "peak_vram_mb": 739.4,
-  "elapsed_sec": 11.68,
+  "elapsed_sec": 13.83,
   "lora_r": 8,
   "lora_alpha": 16,
   "lora_dropout": 0.05,

@@ -1,9 +1,9 @@
 {
   "metadata": {
-    "generated_at": "2026-12-15T14:11:12",
+    "generated_at": "2026-12-15T14:22:27",
     "study_title": "Çoklu Gen Biyofiziksel Analizi, Klinik Varyant Skorlaması ve DNABERT-2 Derin Genomik Çalışması",
     "study_subtitle": "BioPython RefSeq/GenBank + DNABERT-2-117M (CUDA / MLM / PEFT LoRA) + İnteraktif 3B Genomik Çalışma Ortamı",
-    "config_path": "C:\\Users\\oguzh\\OneDrive\\Masaüstü\\bioinformatik\\configs\\study_config.json",
+    "config_path": "configs/study_config.json",
     "custom_genes_mode": false,
     "python_compute": "3.8.20",
     "torch_version": "1.13.1+cu117",
@@ -15706,7 +15706,7 @@
           }
         ]
       },
-      "source_file": "C:\\Users\\oguzh\\OneDrive\\Masaüstü\\bioinformatik\\data\\sample_two_humans.fasta"
+      "source_file": "data/sample_two_humans.fasta"
     }
   },
   "lora_benchmark": {
@@ -15722,7 +15722,7 @@
     "total_params": 117526276,
     "trainable_pct": 0.389,
     "peak_vram_mb": 806.1,
-    "adapter_dir": "C:\\Users\\oguzh\\OneDrive\\Masaüstü\\bioinformatik\\results\\lora_adapter\\cds_vs_utr",
+    "adapter_dir": "results/lora_adapter/cds_vs_utr",
     "adapter_files": [
       "adapter_config.json",
       "adapter_model.bin",
@@ -15801,9 +15801,9 @@
       "mcc": 0.7526,
       "roc_auc": 0.972
     },
-    "elapsed_sec": 39.94,
+    "elapsed_sec": 47.45,
     "external_repo": {
-      "repo_path": "C:\\Users\\oguzh\\DNABERT_2",
+      "repo_path": "~/DNABERT_2",
       "repo_found": true,
       "finetune_script_found": true,
       "sample_data_found": true,
@@ -15821,7 +15821,7 @@
       },
       "benchmark": {
         "status": "ok",
-        "elapsed_sec": 11.68,
+        "elapsed_sec": 13.83,
         "peak_vram_mb": 739.4,
         "trainable_params": 457732,
         "trainable_pct": 0.389,
@@ -15887,7 +15887,7 @@
             "val_roc_auc": 1.0
           }
         ],
-        "adapter_dir": "C:\\Users\\oguzh\\OneDrive\\Masaüstü\\bioinformatik\\results\\lora_adapter\\external_sample_data",
+        "adapter_dir": "results/lora_adapter/external_sample_data",
         "adapter_files": [
           "adapter_config.json",
           "adapter_model.bin",

@@ -19,6 +19,7 @@ from bioplatform.config import (
     DEFAULT_CONFIG_PATH,
     EXTERNAL_COMPARE_DIR,
     TABLES_DIR,
+    repo_relative,
     ensure_directories,
     load_study_config,
 )
@@ -380,7 +381,7 @@ def run_compute_stage(
             context_radius=ctx_radius,
             pll_core_radius=pll_core_radius,
         )
-        aln_humans["source_file"] = str(sample_fasta)
+        aln_humans["source_file"] = repo_relative(sample_fasta)
         alignments["two_humans_comparison"] = aln_humans
         snp_mlm = aln_humans["dnabert2_snp_mlm"]
         mlm_note = (
@@ -438,7 +439,7 @@ def run_compute_stage(
             "generated_at": dt.datetime.now().isoformat(timespec="seconds"),
             "study_title": cfg["study_title"],
             "study_subtitle": cfg["study_subtitle"],
-            "config_path": str(resolved_cfg_path),
+            "config_path": repo_relative(resolved_cfg_path),
             "custom_genes_mode": bool(custom_genes),
             "python_compute": platform.python_version(),
             "torch_version": torch.__version__,

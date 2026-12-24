@@ -31,6 +31,29 @@ def ensure_directories() -> None:
         directory.mkdir(parents=True, exist_ok=True)
 
 
+def repo_relative(path: "Optional[Path | str]") -> str:
+    """Render a path without the operator's username.
+
+    Generated artefacts are committed and shared, so an absolute path in one
+    publishes whoever ran the pipeline. Paths inside the project become
+    repo-relative, paths elsewhere under the home directory become ``~/...``,
+    and anything further afield is reduced to its file name.
+    """
+    if path is None or path == "":
+        return ""
+    resolved = Path(path).expanduser()
+    try:
+        resolved = resolved.resolve()
+    except OSError:
+        pass
+    for base, prefix in ((PROJECT_ROOT, ""), (Path.home(), "~/")):
+        try:
+            return prefix + resolved.relative_to(base).as_posix()
+        except ValueError:
+            continue
+    return resolved.name
+
+
 def load_study_config(config_path: Optional[Path] = None) -> Dict[str, Any]:
     """Load study configuration JSON."""
     path = config_path or DEFAULT_CONFIG_PATH

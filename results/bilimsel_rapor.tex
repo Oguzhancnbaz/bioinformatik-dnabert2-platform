@@ -80,7 +80,7 @@ TP53 Kontrol (p.Arg175=, Sessiz) & TP53 & c.525C>T & CGC$\rightarrow$CGT & -1.90
     \item \textbf{PCA Manifold ve Biyofizik İlişkisi:} 70 adet 192-bp pencere üzerinde açıklanan varyans \%22.8 (PC1) + \%8.2 (PC2) + \%4.2 (PC3) olup, PC1 yerel GC\% ile Pearson $r=+0.457$ ($p=7e-05$), PC2 yerel GC\% ile $r=+0.819$ ve CpG O/E ile Spearman $\rho=+0.264$ korelasyon göstermektedir.
   \item \textbf{Dondurulmuş DNABERT-2 Lineer Prob (CDS vs UTR, 5-Kat CV):} Accuracy=0.957, Macro-F1=0.957, MCC=0.915, ROC-AUC=0.992 ($n=70$, CDS=36, UTR=34).
   \item \textbf{Gen Ailesi Ayrımı Probu (4-Kat CV):} Accuracy=0.971, Macro-F1=0.936, MCC=0.941, ROC-AUC (OvR)=0.999.
-  \item \textbf{PEFT LoRA İnce Ayar ($r=8$, eğitilebilir=\%0.389, süre=39.94s, tepe VRAM=806 MB):} Test Accuracy=0.875, Macro-F1=0.875, MCC=0.753, ROC-AUC=0.972. Yerel \texttt{DNABERT\_2} \texttt{sample\_data} kıyaslaması: Test Acc=0.733, F1=0.659, MCC=0.480.
+  \item \textbf{PEFT LoRA İnce Ayar ($r=8$, eğitilebilir=\%0.389, süre=47.45s, tepe VRAM=806 MB):} Test Accuracy=0.875, Macro-F1=0.875, MCC=0.753, ROC-AUC=0.972. Yerel \texttt{DNABERT\_2} \texttt{sample\_data} kıyaslaması: Test Acc=0.733, F1=0.659, MCC=0.480.
   \item \textbf{Hiyerarşik CDS Kümeleme:} \texttt{HBA1 -> HBB -> HBD -> INS -> TP53 -> CDKN1A} (en yakın CDS çifti: \textbf{TP53--CDKN1A} cos=0.9681; en uzak: \textbf{TP53--HBA1} cos=0.7884).
 \end{itemize}
 
