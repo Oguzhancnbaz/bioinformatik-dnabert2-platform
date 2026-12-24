@@ -108,7 +108,7 @@ def run_compute_stage(
         print(
             f"  - {g_data['symbol']:6s} ({g_data['accession']}): "
             f"{bio['length']:4d} bp | CDS={g_data['regions']['cds']['length']:4d} bp ({g_data['protein_length']:3d} aa) | "
-            f"GC=%{bio['gc_pct']:5.2f} | Tm={bio['tm_c']:5.2f}C | CpG O/E={bio['cpg_oe']:.3f} [{g_data['annotation_source']}]"
+            f"GC=%{bio['gc_pct']:5.2f} | TmNNidx={bio['tm_c']:5.2f}C | CpG O/E={bio['cpg_oe']:.3f} [{g_data['annotation_source']}]"
         )
 
     print("[3/6] DNABERT-2-117M CUDA motoru yükleniyor ve çoklu gen embedding manifoldu çıkarılıyor...")
@@ -484,7 +484,9 @@ def run_compute_stage(
             "GC_Yuzde": b["gc_pct"],
             "CDS_GC_Yuzde": cb["gc_pct"],
             "GC3_Yuzde": cu["gc3_pct"],
-            "Tm_C": b["tm_c"],
+            "Tm_NN_Indeks_C": b["tm_c"],
+            "Tm_Metot": b["tm_method"],
+            "Tm_NN_40bp_C": b["tm_nn_40bp"],
             "MW_kDa": b["mw_kda"],
             "CpG_OE": b["cpg_oe"],
             "GC_Skew": b["gc_skew"],

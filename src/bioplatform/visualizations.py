@@ -190,8 +190,8 @@ def plot_gene_architecture_and_biophysics(bundle: Dict[str, Any], out_path: Path
 
     # Panel D: Biophysics Scatter (Tm vs CpG O/E, size = length, color = gene)
     ax_bio = fig.add_subplot(gs[1, 1])
-    _style_ax(ax_bio, "D. Termodinamik Kararlılık (Tm) vs CpG Gözlenen/Beklenen Oranı",
-              xlabel="CpG O/E Oranı  (CpG Adası Eşiği ≈ 0.60)", ylabel="Erime Sıcaklığı Tm (°C, Nearest-Neighbor)")
+    _style_ax(ax_bio, "D. Dizi Bilesim Indeksi (Tm-NN) vs CpG Gözlenen/Beklenen Oranı",
+              xlabel="CpG O/E Oranı  (CpG Adası Eşiği ≈ 0.60)", ylabel="Tm-NN indeksi (°C) — transkript geneli, oligo degeri degil")
     ax_bio.axvline(0.60, color=VOLT, linestyle="--", linewidth=1.0, alpha=0.65)
     ax_bio.text(
         0.61, 0.04, "CpG-Zengin Eşik (0.60)",

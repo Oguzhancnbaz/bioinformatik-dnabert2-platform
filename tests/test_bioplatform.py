@@ -804,5 +804,43 @@ class TestVariantDiscrimination(unittest.TestCase):
         self.assertAlmostEqual(res["clinical"]["metrics"]["l2_shift"]["roc_auc"], 1.0, places=6)
 
 
+class TestMeltingTemperatureLabelling(unittest.TestCase):
+    """Tm must say which formula produced it, and nearest-neighbour Tm only
+    means something for an oligo, not for a whole transcript."""
+
+    def test_long_sequence_labels_method_and_adds_oligo_tm(self) -> None:
+        from bioplatform.genomics import compute_tm_annotated
+
+        res = compute_tm_annotated("ATGCGTAC" * 300)
+        self.assertEqual(res["tm_method"], "nearest_neighbor_whole_sequence")
+        self.assertEqual(res["tm_nn_40bp_window_bp"], 40)
+        self.assertEqual(res["tm_nn_40bp_n_windows"], 60)
+        self.assertIsNotNone(res["tm_nn_40bp"])
+
+    def test_short_sequence_uses_wallace_rule(self) -> None:
+        from bioplatform.genomics import compute_tm_annotated
+
+        res = compute_tm_annotated("ATGCGTACGT")
+        self.assertEqual(res["tm_method"], "wallace_rule")
+        self.assertEqual(res["tm_c"], 30.0)  # 2*(A+T=5) + 4*(G+C=5)
+        self.assertIsNone(res["tm_nn_40bp"])
+
+    def test_ambiguous_bases_are_dropped_not_counted(self) -> None:
+        from bioplatform.genomics import compute_tm_annotated
+
+        clean = compute_tm_annotated("ATGC" * 20)
+        with_n = compute_tm_annotated("ATGC" * 10 + "NNNN" + "ATGC" * 10)
+        self.assertEqual(clean["tm_c"], with_n["tm_c"])
+        self.assertEqual(clean["tm_method"], with_n["tm_method"])
+
+    def test_all_ambiguous_sequence_is_undefined_not_zero_celsius(self) -> None:
+        from bioplatform.genomics import compute_tm_annotated
+
+        res = compute_tm_annotated("N" * 50)
+        self.assertEqual(res["tm_method"], "undefined_no_unambiguous_bases")
+        self.assertIsNone(res["tm_nn_40bp"])
+        self.assertEqual(res["tm_c"], 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()
