@@ -117,6 +117,53 @@ def _build_bpe_finding_stats(variants: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+PDF_FIGURE_MAX_WIDTH_PX = 2000
+
+
+def prepare_pdf_figure(
+    src: Path, dst: Path, max_width_px: int = PDF_FIGURE_MAX_WIDTH_PX
+) -> Path:
+    """Return a copy of ``src`` narrow enough to embed in the PDF, else ``src``.
+
+    Figures are rendered at 300 DPI for print, which is roughly 780 DPI once a
+    5400 px image is placed across a 17.5 cm text block: the PDF would carry
+    several times the pixels it can ever show, and the report grew past the
+    size PDF viewers open inline. Downsampling to ``max_width_px`` still leaves
+    about 290 DPI at that width. The copy is also quantised to a 256-colour
+    palette: resampling invents intermediate colours that PNG cannot pack, and
+    these are flat-coloured plots, so the palette costs nothing visible while
+    compressing roughly four times better than RGB. A JPEG would be smaller
+    still, but would ring around the axis labels. The 300-DPI originals under
+    ``results/figures/`` are never modified.
+
+    Falls back to ``src`` whenever the copy cannot be made — Pillow is absent
+    in the compute environment, the source is missing, or it is already narrow
+    enough — so the report always builds.
+    """
+    if not src.exists():
+        return src
+    try:
+        from PIL import Image
+    except Exception:
+        return src
+    if Image is None:
+        return src
+    try:
+        with Image.open(src) as img:
+            if img.width <= max_width_px:
+                return src
+            height = max(1, round(img.height * max_width_px / img.width))
+            # The figures are saved opaque (savefig facecolor), so flattening
+            # RGBA onto the default background changes nothing visible.
+            resized = img.convert("RGB").resize((max_width_px, height), Image.LANCZOS)
+        palette = resized.quantize(colors=256, method=Image.MEDIANCUT)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        palette.save(dst, format="PNG", optimize=True)
+    except Exception:
+        return src
+    return dst
+
+
 def generate_markdown_report(bundle: Dict[str, Any], out_path: Path) -> Path:
     """Write a rigorous, data-grounded scientific interpretation report to yorum.md."""
     meta = bundle.get("metadata", {})
@@ -836,7 +883,7 @@ def generate_latex_and_pdf_report(
         "\\item \\textbf{Sınır:} Tüm skorlar sıfır-atış temel çizgileridir; klinik karar desteği değildir."
     )
 
-    # Section 5: Figures (dynamic captions)
+    # Section 5: Figures (dynamic captions, downsampled copies for the PDF)
     ism_cap_part = (
         f" ve {_tex_escape(ism['gene'])} In-Silico Doygunluk Mutagenezi (ISM)"
         if ism else ""
@@ -854,7 +901,12 @@ def generate_latex_and_pdf_report(
     for fname, cap in fig_files:
         fpath = (figures_dir / fname).resolve()
         if fpath.exists():
-            rel = f"figures/{fname}"
+            embedded = prepare_pdf_figure(fpath, figures_dir / "pdf_embed" / fname)
+            rel = (
+                f"figures/pdf_embed/{fname}"
+                if embedded != fpath
+                else f"figures/{fname}"
+            )
             fig_blocks.append(
                 "\\begin{figure}[htbp]\n"
                 "  \\centering\n"
