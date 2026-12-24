@@ -182,6 +182,23 @@ def grouped_split_indices(
     }
 
 
+def summarise_probe_split(
+    groups: Sequence[str],
+    labels: Sequence[int],
+    n_splits: int = 5,
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Describe the fold structure a probe will use, naming the strategy."""
+    split = grouped_split_indices(groups, labels, n_splits=n_splits, seed=seed)
+    return {
+        "status": split["status"],
+        "split_strategy": split["strategy"],
+        "n_groups": split["n_groups"],
+        "skipped_folds": int(split["skipped_folds"]),
+        "folds": split["folds"],
+    }
+
+
 def disjoint_group_partition(
     groups: Sequence[str],
     labels: Sequence[int],
