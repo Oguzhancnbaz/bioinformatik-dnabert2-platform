@@ -27,6 +27,12 @@ from Bio.SeqRecord import SeqRecord
 
 from bioplatform.alignment import compare_two_sequences
 from bioplatform.config import BUNDLE_PATH, DATA_DIR, RESULTS_DIR, TABLES_DIR
+from bioplatform.evaluation import (
+    disjoint_group_partition,
+    grouped_split_indices,
+    mann_whitney_u,
+    roc_auc,
+)
 from bioplatform.genomics import (
     apply_cds_point_mutation,
     compute_base_biophysics,
@@ -601,6 +607,52 @@ class TestGeneratedBundleAndCsvSchema(unittest.TestCase):
             tex_txt = tex_path.read_text(encoding="utf-8")
             self.assertNotIn(r"\usepackage{float}", tex_txt)
             self.assertNotIn(r"\usepackage{booktabs}", tex_txt)
+
+
+class TestEvaluationPrimitives(unittest.TestCase):
+    """Pure numpy-only split and discrimination primitives (no scipy/sklearn)."""
+
+    def test_grouped_split_never_shares_a_group(self) -> None:
+        groups = ["TP53"] * 8 + ["HBB"] * 6 + ["INS"] * 6 + ["HBD"] * 6
+        labels = ([1] * 4 + [0] * 4) * 1 + ([1] * 3 + [0] * 3) * 3
+        res = grouped_split_indices(groups, labels, n_splits=4, seed=42)
+        self.assertEqual(res["status"], "ok")
+        self.assertGreaterEqual(len(res["folds"]), 1)
+        for tr, te in res["folds"]:
+            tr_g = {groups[i] for i in tr}
+            te_g = {groups[i] for i in te}
+            self.assertEqual(tr_g & te_g, set())
+            self.assertTrue(te_g)
+
+    def test_grouped_split_reports_insufficient_groups(self) -> None:
+        res = grouped_split_indices(["TP53"] * 5 + ["HBB"] * 5, [1, 1, 1, 0, 0] * 2, n_splits=5)
+        self.assertEqual(res["status"], "insufficient_groups")
+        self.assertEqual(res["folds"], [])
+
+    def test_roc_auc_matches_known_values_and_handles_single_class(self) -> None:
+        self.assertAlmostEqual(roc_auc([0, 0, 1, 1], [0.1, 0.2, 0.3, 0.4]), 1.0, places=6)
+        self.assertAlmostEqual(roc_auc([0, 0, 1, 1], [0.4, 0.3, 0.2, 0.1]), 0.0, places=6)
+        self.assertAlmostEqual(roc_auc([0, 1, 0, 1], [0.5, 0.5, 0.5, 0.5]), 0.5, places=6)
+        self.assertIsNone(roc_auc([1, 1, 1], [0.1, 0.2, 0.3]))
+
+    def test_mann_whitney_separated_and_too_small(self) -> None:
+        u, p = mann_whitney_u([5.0, 6.0, 7.0, 8.0], [1.0, 2.0, 3.0, 4.0])
+        self.assertIsNotNone(u)
+        self.assertIsNotNone(p)
+        self.assertLess(p, 0.05)
+        self.assertEqual(mann_whitney_u([1.0], [2.0]), (None, None))
+
+    def test_disjoint_partition_keeps_genes_apart(self) -> None:
+        groups = sum(([g] * 6 for g in ["A", "B", "C", "D", "E", "F"]), [])
+        labels = [1, 1, 1, 0, 0, 0] * 6
+        part = disjoint_group_partition(groups, labels, seed=42)
+        self.assertIsNotNone(part)
+        sets = [{groups[i] for i in part[k]} for k in ("train", "val", "test")]
+        self.assertEqual(sets[0] & sets[1], set())
+        self.assertEqual(sets[0] & sets[2], set())
+        self.assertEqual(sets[1] & sets[2], set())
+        for k in ("train", "val", "test"):
+            self.assertEqual({labels[i] for i in part[k]}, {0, 1})
 
 
 if __name__ == "__main__":
