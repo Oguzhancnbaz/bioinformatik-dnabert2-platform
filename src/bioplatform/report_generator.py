@@ -160,7 +160,7 @@ def generate_markdown_report(bundle: Dict[str, Any], out_path: Path) -> Path:
         longest_utr3 = max(genes, key=lambda g: g["regions"]["utr3"]["length"])
 
         lines.extend([
-            "| Gen | Erişim Kodu | Kromozom | Uzunluk (bp) | CDS (bp / aa) | Ekzon | GC% | CDS GC% | GC3% | Tm (°C) | CpG O/E | 3-mer Entropi |",
+            "| Gen | Erişim Kodu | Kromozom | Uzunluk (bp) | CDS (bp / aa) | Ekzon | GC% | CDS GC% | GC3% | Tm-NN indeksi (°C)[^tm] | CpG O/E | 3-mer Entropi |",
             "| :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
         ])
         for g in genes:
@@ -173,6 +173,15 @@ def generate_markdown_report(bundle: Dict[str, Any], out_path: Path) -> Path:
                 f"%{b['gc_pct']:.2f} | %{cb['gc_pct']:.2f} | %{cu['gc3_pct']:.2f} | "
                 f"{b['tm_c']:.2f} | {b['cpg_oe']:.3f} | {b['entropy_3mer']:.3f} |"
             )
+
+        lines.extend([
+            "",
+            "[^tm]: Nearest-neighbor (NN) modeli kısa oligonükleotidler için parametrelendirilmiştir. "
+            "Çok-kilobaz bir transkripte uygulandığında elde edilen değer fiziksel bir erime sıcaklığı "
+            "değil, bir dizi-bileşim indeksidir; bu nedenle burada **Tm-NN indeksi** olarak adlandırılır. "
+            "Fiziksel olarak yorumlanabilir büyüklük, çakışmayan 40 bp pencereler üzerinden hesaplanan "
+            "NN Tm medyanıdır (`tm_nn_40bp`) ve `gen_ozet_tablosu.csv` dosyasında raporlanır.",
+        ])
 
         # Dynamic biological insights (no hardcoded gene assumptions if custom panel is used)
         if "INS" in gene_by_sym and ("HBB" in gene_by_sym or "HBD" in gene_by_sym):
@@ -203,7 +212,7 @@ def generate_markdown_report(bundle: Dict[str, Any], out_path: Path) -> Path:
         lines.extend([
             "",
             "### Biyolojik Yorumlar",
-            f"- **GC ve Kodon Tercihi (GC3%):** Panelde en yüksek GC içeriği **`{highest_gc['symbol']}`** geninde (**%{highest_gc['biophysics']['gc_pct']:.2f}**, CDS GC3=**%{highest_gc['codon_usage']['gc3_pct']:.2f}**, Tm=**{highest_gc['biophysics']['tm_c']:.2f} °C**), en düşük GC içeriği ise **`{lowest_gc['symbol']}`** geninde (**%{lowest_gc['biophysics']['gc_pct']:.2f}**) ölçülmüştür.{gc_extra}",
+            f"- **GC ve Kodon Tercihi (GC3%):** Panelde en yüksek GC içeriği **`{highest_gc['symbol']}`** geninde (**%{highest_gc['biophysics']['gc_pct']:.2f}**, CDS GC3=**%{highest_gc['codon_usage']['gc3_pct']:.2f}**, Tm-NN indeksi=**{highest_gc['biophysics']['tm_c']:.2f} °C**, 40 bp oligo Tm medyanı=**{highest_gc['biophysics']['tm_nn_40bp']} °C**), en düşük GC içeriği ise **`{lowest_gc['symbol']}`** geninde (**%{lowest_gc['biophysics']['gc_pct']:.2f}**) ölçülmüştür.{gc_extra}",
             f"- **Düzenleyici UTR Mimarisi:** {utr_note}",
         ])
     else:
@@ -485,7 +494,7 @@ def generate_latex_and_pdf_report(
 \\caption{{NCBI RefSeq GenBank gen paneli biyofizik ve transkript mimarisi özeti.}}
 \\end{{table}}
 \\begin{{itemize}}
-  \\item \\textbf{{GC ve Kodon Tercihi:}} En yüksek GC oranı \\textbf{{{_tex_escape(highest_gc['symbol'])}}} (\\%{highest_gc['biophysics']['gc_pct']:.2f}, GC3=\\%{highest_gc['codon_usage']['gc3_pct']:.1f}, $T_m$={highest_gc['biophysics']['tm_c']:.1f}$^\\circ$C), en düşük GC oranı \\textbf{{{_tex_escape(lowest_gc['symbol'])}}} (\\%{lowest_gc['biophysics']['gc_pct']:.2f}) genindedir; en yüksek CpG korunumu \\textbf{{{_tex_escape(highest_cpg['symbol'])}}} (CpG O/E={highest_cpg['biophysics']['cpg_oe']:.3f}) geninde ölçülmüştür.
+  \\item \\textbf{{GC ve Kodon Tercihi:}} En yüksek GC oranı \\textbf{{{_tex_escape(highest_gc['symbol'])}}} (\\%{highest_gc['biophysics']['gc_pct']:.2f}, GC3=\\%{highest_gc['codon_usage']['gc3_pct']:.1f}, $T_m^{{NN}}$ indeksi={highest_gc['biophysics']['tm_c']:.1f}$^\\circ$C, 40\\,bp oligo medyani={highest_gc['biophysics']['tm_nn_40bp']}$^\\circ$C), en düşük GC oranı \\textbf{{{_tex_escape(lowest_gc['symbol'])}}} (\\%{lowest_gc['biophysics']['gc_pct']:.2f}) genindedir; en yüksek CpG korunumu \\textbf{{{_tex_escape(highest_cpg['symbol'])}}} (CpG O/E={highest_cpg['biophysics']['cpg_oe']:.3f}) geninde ölçülmüştür.
   \\item \\textbf{{Transkript Mimarisi:}} En uzun transkript \\textbf{{{_tex_escape(longest_gene['symbol'])}}} ({longest_gene['biophysics']['length']} bp, {longest_gene['exon_count']} ekzon, 3' UTR={longest_gene['regions']['utr3']['length']} bp) olup uzun 3' UTR bölgeleri transkripsiyon sonrası düzenlenme potansiyelini yansıtır.
 \\end{{itemize}}"""
     else:

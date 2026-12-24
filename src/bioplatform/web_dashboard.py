@@ -955,7 +955,7 @@ function renderGeneInfo() {
     ["Uzunluk", `${b.length.toLocaleString()} bp`],
     ["Protein / Ekzon", `${g.protein_length} aa • ${g.exon_count} ekzon`],
     ["GC% / CDS / GC3%", `%${fmt(b.gc_pct, 1)} / %${fmt(g.cds_biophysics.gc_pct, 1)} / %${fmt(g.codon_usage.gc3_pct, 1)}`],
-    ["Erime (Tm) / MW", `${fmt(b.tm_c, 1)} °C • ${fmt(b.mw_kda, 0)} kDa`],
+    ["Tm-NN indeksi / 40bp oligo Tm / MW", `${fmt(b.tm_c, 1)} °C • ${fmt(b.tm_nn_40bp, 1)} °C • ${fmt(b.mw_kda, 0)} kDa`],
     ["CpG O/E / Entropi", `${fmt(b.cpg_oe, 3)} • ${fmt(b.entropy_3mer, 2)} bit`],
     tokInfo
       ? ["H-Bağı / BPE Token", `${b.h_bonds.toLocaleString()} • ${tokInfo.cds_tokens} CDS tok`]
@@ -2041,7 +2041,7 @@ function renderAlignment() {
   const bioRows = [
     ["Uzunluk (bp)", s1.length, s2.length, 0, ""],
     ["GC Oranı (%)", s1.gc_pct, s2.gc_pct, 2, "%"],
-    ["Erime Sıcaklığı Tm (°C)", s1.tm_c, s2.tm_c, 2, "°C"],
+    ["Tm-NN indeksi (°C)", s1.tm_c, s2.tm_c, 2, "°C"],
     ["Moleküler Ağırlık (kDa)", s1.mw_kda, s2.mw_kda, 2, " kDa"],
     ["Hidrojen Bağı", s1.h_bonds, s2.h_bonds, 0, ""],
     ["CpG O/E", s1.cpg_oe, s2.cpg_oe, 3, ""],
