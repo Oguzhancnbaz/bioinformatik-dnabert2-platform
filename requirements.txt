@@ -1,0 +1,12 @@
+# Render environment (Python 3.14) — figures, dashboard, reports, CLI tables.
+# This environment has NO torch / transformers / peft and NO scipy / scikit-learn:
+# every statistic it needs is implemented with numpy in src/bioplatform/evaluation.py.
+#
+#   python -m pip install -r requirements.txt
+#
+numpy==2.5.4
+matplotlib==3.11.2
+biopython==1.88
+requests==2.34.2
+pandas==3.1.1
+rich==15.0.0

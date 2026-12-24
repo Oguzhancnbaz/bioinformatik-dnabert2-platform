@@ -104,6 +104,37 @@ Tek dosya, sıfır harici CDN bağımlılığı ve tamamen çevrimdışı çalı
 
 ---
 
+## Kurulum
+
+Proje **iki ayrı Python ortamı** kullanır; aşama köprüsü (`run_pipeline.py`) hangi
+aşamayı hangi yorumlayıcıyla koşturacağını kendisi bulur.
+
+| Ortam | Python | Manifest | Rolü | İçermez |
+| :--- | :--- | :--- | :--- | :--- |
+| Hesaplama | 3.8 (Conda `dna`, CUDA 11.7) | `environment-dna.yml` + `requirements-gpu.txt` | DNABERT-2 çıkarım, MLM/ISM, PEFT LoRA | `matplotlib` |
+| Derleme | 3.14 | `requirements.txt` | Figürler, 3B dashboard, PDF/Markdown rapor, CLI tabloları | `torch`, `scipy`, `scikit-learn` |
+
+```powershell
+# 1) GPU hesaplama ortamı (DNABERT-2 + PEFT LoRA)
+conda env create -f environment-dna.yml
+conda activate dna
+python -m pip install torch==1.13.1+cu117 --extra-index-url https://download.pytorch.org/whl/cu117
+python -m pip install -r requirements-gpu.txt
+```
+
+```powershell
+# 2) Derleme ortamı (figür + dashboard + rapor)
+python -m pip install -r requirements.txt
+```
+
+Derleme ortamında **`scipy` ve `scikit-learn` bulunmaz**: ROC-AUC, Mann-Whitney U ve
+gruplu çapraz-doğrulama bölmeleri `src/bioplatform/evaluation.py` içinde yalnızca
+`numpy` ile uygulanmıştır (her iki ortamda da aynı sonucu verir).
+
+Lisans: [`LICENSE`](LICENSE) (MIT).
+
+---
+
 ## Hızlı Kullanım
 
 ```powershell
