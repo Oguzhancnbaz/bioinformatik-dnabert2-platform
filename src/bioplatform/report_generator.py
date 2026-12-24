@@ -462,13 +462,14 @@ def generate_markdown_report(bundle: Dict[str, Any], out_path: Path) -> Path:
         lines.extend([
             "### 6.2 Varyant Skorlarının Ayrım Gücü",
             "",
-            f"In-silico mutagenez taramasındaki `{disc.get('n_records', 0)}` varyant "
-            f"(`{best['n_positive']}` patojenik: {', '.join(disc.get('positive_classes', []))} vs "
-            f"`{best['n_negative']}` eşanlamlı) üzerinde her skorun ayrım gücü. "
-            "ROC-AUC = 0.5 şans düzeyidir.",
+            f"In-silico mutagenez taramasında `{disc.get('n_records', 0)}` varyant üretildi "
+            f"(patojenik: {', '.join(disc.get('positive_classes', []))} vs "
+            f"{', '.join(disc.get('negative_classes', []))}). Her skor yalnızca tanımlı olduğu "
+            "varyantlar üzerinde ölçülür — ΔPLL ailesi MLM çekirdek penceresiyle sınırlıdır — "
+            "bu yüzden satırların `n` sütunu farklıdır. ROC-AUC = 0.5 şans düzeyidir.",
             "",
-            "| Metrik | Yön | ROC-AUC | Mann-Whitney U | p |",
-            "| :--- | :--- | :---: | :---: | :---: |",
+            "| Metrik | Yön | ROC-AUC | n (patojenik / eşanlamlı) | Mann-Whitney U | p |",
+            "| :--- | :--- | :---: | :---: | :---: | :---: |",
         ])
         for name in ranked:
             m = disc["metrics"][name]
@@ -476,8 +477,11 @@ def generate_markdown_report(bundle: Dict[str, Any], out_path: Path) -> Path:
             pv = m.get("mann_whitney_p")
             p_txt = "n/a" if pv is None else (f"{pv:.2e}" if pv < 1e-3 else f"{pv:.3f}")
             u_txt = "n/a" if m.get("mann_whitney_u") is None else f"{float(m['mann_whitney_u']):.1f}"
+            n_pos, n_neg = m.get("n_positive"), m.get("n_negative")
+            n_txt = "n/a" if n_pos is None or n_neg is None else \
+                f"{int(n_pos) + int(n_neg)} ({int(n_pos)} / {int(n_neg)})"
             lines.append(
-                f"| `{name}` | {direction} | **{float(m['roc_auc']):.3f}** | {u_txt} | {p_txt} |"
+                f"| `{name}` | {direction} | **{float(m['roc_auc']):.3f}** | {n_txt} | {u_txt} | {p_txt} |"
             )
         lines.extend([
             "",
@@ -801,15 +805,22 @@ def generate_latex_and_pdf_report(
         )
     if disc_tex.get("status") == "ok" and disc_tex.get("metrics_ranked"):
         ranked_tex = disc_tex["metrics_ranked"]
-        best_tex = disc_tex["metrics"][ranked_tex[0]]
+
+        def _n_tex(entry: Dict[str, Any]) -> str:
+            n_p, n_n = entry.get("n_positive"), entry.get("n_negative")
+            return "" if n_p is None or n_n is None else f" ($n={int(n_p) + int(n_n)}$)"
+
         listed = "; ".join(
             f"\\texttt{{{_tex_escape(n)}}} AUC={float(disc_tex['metrics'][n]['roc_auc']):.3f}"
+            f"{_n_tex(disc_tex['metrics'][n])}"
             for n in ranked_tex
         )
         method_items_tex.append(
-            f"\\item \\textbf{{Varyant Skorlarının Ayrım Gücü:}} ISM taraması $n={disc_tex.get('n_records', 0)}$ "
-            f"({best_tex['n_positive']} patojenik vs {best_tex['n_negative']} eşanlamlı) üzerinde: {listed}. "
-            "ROC-AUC $=0.5$ şans düzeyidir."
+            f"\\item \\textbf{{Varyant Skorlarının Ayrım Gücü:}} ISM taraması {disc_tex.get('n_records', 0)} "
+            "varyant üretti; her skor yalnızca tanımlı olduğu varyantlar üzerinde ölçülür "
+            "($\\Delta$PLL ailesi MLM çekirdek penceresiyle sınırlıdır), bu yüzden $n$ "
+            "skordan skora değişir: "
+            f"{listed}. ROC-AUC $=0.5$ şans düzeyidir."
         )
     clin_tex = disc_tex.get("clinical") or {}
     if clin_tex.get("status") and clin_tex["status"] != "ok":

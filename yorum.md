@@ -1,6 +1,6 @@
 # Çoklu Gen Biyofiziksel Analizi, Klinik Varyant Skorlaması ve DNABERT-2 Derin Genomik Çalışması
 
-> **Otomatik Bilimsel Rapor** • Oluşturulma: `2026-12-15T14:22:27` • Donanım: `NVIDIA GeForce GTX 1650` (PyTorch `1.13.1+cu117`) • Model: `zhihan1996/DNABERT-2-117M`
+> **Otomatik Bilimsel Rapor** • Oluşturulma: `2026-12-25T00:09:57` • Donanım: `NVIDIA GeForce GTX 1650` (PyTorch `1.13.1+cu117`) • Model: `zhihan1996/DNABERT-2-117M`
 
 ## 1. Çalışmanın Amacı ve Yeniden Tasarım Mimarisi
 
@@ -15,7 +15,7 @@ Bu çalışma, bilgisayarda kurulu tüm bioinformatik ve derin öğrenme bileşe
 
 ## 2. Çoklu Gen Biyofizik ve Transkript Mimarisi Bulguları
 
-| Gen | Erişim Kodu | Kromozom | Uzunluk (bp) | CDS (bp / aa) | Ekzon | GC% | CDS GC% | GC3% | Tm (°C) | CpG O/E | 3-mer Entropi |
+| Gen | Erişim Kodu | Kromozom | Uzunluk (bp) | CDS (bp / aa) | Ekzon | GC% | CDS GC% | GC3% | Tm-NN indeksi (°C)[^tm] | CpG O/E | 3-mer Entropi |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **TP53** | `NM_000546.6` | 17p13.1 | 2,512 | 1,182 / 393 | 11 | %53.38 | %56.85 | %62.60 | 84.57 | 0.354 | 5.837 |
 | **CDKN1A** | `NM_000389.5` | 6p21.2 | 2,117 | 495 / 164 | 3 | %57.30 | %63.64 | %68.90 | 86.07 | 0.357 | 5.787 |
@@ -24,8 +24,10 @@ Bu çalışma, bilgisayarda kurulu tüm bioinformatik ve derin öğrenme bileşe
 | **HBA1** | `NM_000558.5` | 16p13.3 | 577 | 429 / 142 | 3 | %64.47 | %64.80 | %89.44 | 88.86 | 0.685 | 5.587 |
 | **INS** | `NM_000207.3` | 11p15.5 | 465 | 333 / 110 | 3 | %63.87 | %64.56 | %80.00 | 88.30 | 0.317 | 5.503 |
 
+[^tm]: Nearest-neighbor (NN) modeli kısa oligonükleotidler için parametrelendirilmiştir. Çok-kilobaz bir transkripte uygulandığında elde edilen değer fiziksel bir erime sıcaklığı değil, bir dizi-bileşim indeksidir; bu nedenle burada **Tm-NN indeksi** olarak adlandırılır. Fiziksel olarak yorumlanabilir büyüklük, çakışmayan 40 bp pencereler üzerinden hesaplanan NN Tm medyanıdır (`tm_nn_40bp`) ve `gen_ozet_tablosu.csv` dosyasında raporlanır.
+
 ### Biyolojik Yorumlar
-- **GC ve Kodon Tercihi (GC3%):** Panelde en yüksek GC içeriği **`HBA1`** geninde (**%64.47**, CDS GC3=**%89.44**, Tm=**88.86 °C**), en düşük GC içeriği ise **`HBD`** geninde (**%50.65**) ölçülmüştür. Özellikle `INS` geni `HBB`/`HBD` ile aynı kromozom kolunda (`11p15`) bulunmasına rağmen yüksek GC3 kodon tercihine (**%80.00**) ve `CpG O/E = 0.317` değerine sahiptir.
+- **GC ve Kodon Tercihi (GC3%):** Panelde en yüksek GC içeriği **`HBA1`** geninde (**%64.47**, CDS GC3=**%89.44**, Tm-NN indeksi=**88.86 °C**, 40 bp oligo Tm medyanı=**73.69 °C**), en düşük GC içeriği ise **`HBD`** geninde (**%50.65**) ölçülmüştür. Özellikle `INS` geni `HBB`/`HBD` ile aynı kromozom kolunda (`11p15`) bulunmasına rağmen yüksek GC3 kodon tercihine (**%80.00**) ve `CpG O/E = 0.317` değerine sahiptir.
 - **Düzenleyici UTR Mimarisi:** En uzun transkript **`TP53`** (2,512 bp, 11 ekzon) olup, `TP53` ve hedefi `CDKN1A` (p21) uzun 3' UTR bölgeleriyle transkripsiyon sonrası (miRNA / RNA bağlayıcı protein) düzenlenmeye açıktır. Buna karşılık globin genleri kompakt 3 ekzonlu yapı gösterir.
 
 ---
@@ -34,15 +36,14 @@ Bu çalışma, bilgisayarda kurulu tüm bioinformatik ve derin öğrenme bileşe
 
 - **Evrimsel Homoloji Yakalama:** Hiyerarşik kümeleme sırası **`HBA1 → HBB → HBD → INS → TP53 → CDKN1A`** şeklinde oluşmuştur. CDS embedding kosinüs benzerliğinde en yakın çift **`TP53` – `CDKN1A`** (`0.9681`), en uzak çift ise **`TP53` – `HBA1`** (`0.7884`) olarak bulunmuştur.
 - **PCA ve Biyofizik İlişkisi:** 192-bp kayan pencereler (70 pencere) üzerinde temel bileşenler varyansın **%22.8** (PC1) + **%8.2** (PC2) + **%4.2** (PC3) kadarını açıklamaktadır. PC1 yerel GC% ile Pearson `r = +0.457` (`p = 7e-05`), PC2 yerel GC% ile Pearson `r = +0.819`, CpG O/E ile Spearman `ρ = +0.264` korelasyon göstermektedir.
-- **Dondurulmuş DNABERT-2 Lineer Prob (CDS vs UTR, 5-Kat CV):** Hiçbir ağırlık güncellenmeden yalnızca 768-boyutlu embedding'ler üzerinde **Accuracy = 0.957**, **Macro-F1 = 0.957**, **MCC = 0.915**, **ROC-AUC = 0.992** elde edilmiştir (`n = 70`, CDS=36, UTR=34).
-- **Gen Ailesi Ayrımı Probu (4-Kat CV):** Endokrin Hormon / Globin Ailesi (Alfa) / Globin Ailesi (Beta-benzeri) / p53 Yolağı (Tümör Baskılayıcı) ayrımında **Accuracy = 0.971**, **Macro-F1 = 0.936**, **MCC = 0.941**, **ROC-AUC (OvR) = 0.999** ölçülmüştür.
-- **Temsil Havuzlama Karşılaştırması (CDS vs UTR):** Mean-Pool AUC=`0.992`, Max-Pool AUC=`0.965`, Mean+Max Birleşimi AUC=`0.994`.
+- **Dondurulmuş DNABERT-2 Lineer Prob (CDS vs UTR, 5-Kat, stratified_group_kfold):** Hiçbir ağırlık güncellenmeden yalnızca 768-boyutlu embedding'ler üzerinde **Accuracy = 0.871**, **Macro-F1 = 0.871**, **MCC = 0.743**, **ROC-AUC = 0.943** elde edilmiştir (`n = 70`, CDS=36, UTR=34).
+- **Temsil Havuzlama Karşılaştırması (CDS vs UTR):** Mean-Pool AUC=`0.943`, Max-Pool AUC=`0.816`, Mean+Max Birleşimi AUC=`0.942`.
 
 ### PEFT LoRA İnce Ayar Sonucu (NVIDIA GeForce GTX 1650)
-- **Parametre Verimliliği:** DNABERT-2'nin `Wqkv, dense` doğrusal projeksiyon katmanlarına `r=8, alpha=16` LoRA adaptörü eklenerek toplam `117,526,276` parametrenin yalnızca **`457,732` (%0.389)** kadarı eğitilmiştir (`47.45 sn`, tepe VRAM: `806 MB`).
-- **Test Performansı (CDS vs UTR):** **Accuracy = 0.875**, **Macro-F1 = 0.875**, **MCC = 0.753**, **ROC-AUC = 0.972**.
-- **Kaydedilen LoRA Adaptörü:** `results/lora_adapter/cds_vs_utr` (`1801.0 KB`).
-- **Yerel `DNABERT_2` Reposu Doğrulaması:** `~/DNABERT_2` (`sample_data` bölünmeleri: `{'train': 15, 'dev': 15, 'test': 15}`). `sample_data` PEFT LoRA kıyaslaması: **Test Acc = 0.733**, **Macro-F1 = 0.659**, **MCC = 0.480** (`13.83 sn`).
+- **Parametre Verimliliği:** DNABERT-2'nin `Wqkv, dense` doğrusal projeksiyon katmanlarına `r=8, alpha=16` LoRA adaptörü eklenerek toplam `117,526,276` parametrenin yalnızca **`457,732` (%0.389)** kadarı eğitilmiştir (`30.21 sn`, tepe VRAM: `806 MB`).
+- **Test Performansı (CDS vs UTR):** **Accuracy = 0.600**, **Macro-F1 = 0.558**, **MCC = 0.236**, **ROC-AUC = 0.760**.
+- **Kaydedilen LoRA Adaptörü:** `results/lora_adapter/cds_vs_utr` (`1801.1 KB`).
+- **Yerel `DNABERT_2` Reposu Doğrulaması:** `~/DNABERT_2` (`sample_data` bölünmeleri: `{'train': 15, 'dev': 15, 'test': 15}`). `sample_data` PEFT LoRA kıyaslaması: **Test Acc = 0.733**, **Macro-F1 = 0.659**, **MCC = 0.480** (`8.37 sn`).
 
 ---
 
@@ -80,15 +81,55 @@ Bu çalışma, bilgisayarda kurulu tüm bioinformatik ve derin öğrenme bileşe
 | `two_humans_comparison` | Kisi_1_Gen_Bolgesi vs Kisi_2_Gen_Bolgesi | 39 | **%97.44** | 1 | 0 | ∞ (Tv=0) | 0.0261 | 0 / 1 | **0.9716** |
 
 ### Hizalama SNP Bazlı DNABERT-2 MLM Skorlaması
-- **`paralog_HBB_vs_HBD` SNP Bazlı DNABERT-2 MLM:** `20/29` SNP skorlandı; ortalama $\Delta\text{PLL} = -0.773$, ortalama yerel L2 = `0.2208` (en yüksek etki: `#255 C→T`, $\Delta\text{PLL}=-4.250$).
+- **`paralog_HBB_vs_HBD` SNP Bazlı DNABERT-2 MLM:** `20/29` SNP skorlandı; ortalama $\Delta\text{PLL} = -0.773$, ortalama yerel L2 = `0.2208` (en yüksek etki: `#351 A→G`, $\Delta\text{PLL}=-3.477$).
 - **`clinical_HBB_WT_vs_HbS` SNP Bazlı DNABERT-2 MLM:** `1/1` SNP skorlandı; ortalama $\Delta\text{PLL} = +0.986$, ortalama yerel L2 = `0.4783` (en yüksek etki: `#20 A→T`, $\Delta\text{PLL}=+0.986$).
 - **`two_humans_comparison` SNP Bazlı DNABERT-2 MLM:** `1/1` SNP skorlandı; ortalama $\Delta\text{PLL} = +0.001$, ortalama yerel L2 = `0.7039` (en yüksek etki: `#18 C→T`, $\Delta\text{PLL}=+0.001$).
 
 ---
 
-## 6. Üretilen Çıktılar
+## 6. Metot Doğrulama ve Bilinen Sınırlar
+
+### 6.1 Sızıntı Düzeltmesi: Rastgele Kat vs Gen Dışarıda-Bırakmalı CV
+
+Kayan pencereler `128 bp` genişlik / `40 bp` adımla üretilir, yani komşu pencereler `88 bp` örtüşür. Rastgele bölündüklerinde aynı transkriptin neredeyse aynı parçaları hem eğitimde hem testte yer alır ve metrikler şişer. Aşağıdaki tablo bu farkı gösterir.
+
+| Metrik | Rastgele kat (sızıntılı) | Gen dışarıda-bırakmalı | Fark |
+| :--- | :---: | :---: | :---: |
+| **Accuracy** | 0.957 | 0.871 | -0.086 |
+| **Macro-F1** | 0.957 | 0.871 | -0.086 |
+| **MCC** | 0.915 | 0.743 | -0.172 |
+| **ROC-AUC** | 0.992 | 0.943 | -0.049 |
+
+Bölme stratejisi: `stratified_group_kfold` — `6` gen, `5` kat, `0` kat atlandı (n = `70` pencere).
+
+### 6.2 Varyant Skorlarının Ayrım Gücü
+
+In-silico mutagenez taramasında `135` varyant üretildi (patojenik: Missense, Nonsense vs Synonymous). Her skor yalnızca tanımlı olduğu varyantlar üzerinde ölçülür — ΔPLL ailesi MLM çekirdek penceresiyle sınırlıdır — bu yüzden satırların `n` sütunu farklıdır. ROC-AUC = 0.5 şans düzeyidir.
+
+| Metrik | Yön | ROC-AUC | n (patojenik / eşanlamlı) | Mann-Whitney U | p |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| `cos_dist` | yüksek = patojenik | **0.640** | 135 (99 / 36) | 2281.5 | 0.013 |
+| `l2_shift` | yüksek = patojenik | **0.637** | 135 (99 / 36) | 2272.0 | 0.015 |
+| `max_l2_shift` | yüksek = patojenik | **0.604** | 135 (99 / 36) | 2152.0 | 0.066 |
+| `delta_pll_per_bp_window` | düşük = patojenik | **0.581** | 63 (47 / 16) | 437.0 | 0.339 |
+| `delta_pll` | düşük = patojenik | **0.420** | 63 (47 / 16) | 316.0 | 0.347 |
+| `delta_pll_core_raw` | düşük = patojenik | **0.420** | 63 (47 / 16) | 316.0 | 0.347 |
+
+En güçlü ayrım `cos_dist` metriğindedir (ROC-AUC = **0.640**). Tokenizasyondan bağımsız hale getirilmiş `delta_pll_per_bp_window` ile eski, karşılaştırılamaz `delta_pll_core_raw` değeri birlikte raporlanır; ikincisi yalnızca tanısal amaçlıdır ve manşet olarak kullanılmaz.
+
+### 6.3 Sınırlar
+
+- Panel `6` genden oluşur; gen dışarıda-bırakmalı çapraz doğrulamanın istatistiksel gücü bu sayıyla sınırlıdır.
+- LoRA bölmesi gen-ayrıktır (`group_shuffle_by_gene`): test = `TP53`, doğrulama = `INS`. Doğrulama kümesi küçüktür.
+- Klinik varyant paneli için ayrım istatistiği hesaplanamadı (`insufficient_classes`): eşanlamlı kontrol sayısı sınıf başına üçün altındadır.
+- `Tm-NN indeksi` çok-kilobaz transkriptlere uygulanan nearest-neighbor değeridir ve fiziksel bir erime sıcaklığı değildir; yorumlanabilir büyüklük `tm_nn_40bp` sütunudur.
+- Tüm skorlar sıfır-atış temel çizgileridir; klinik karar desteği olarak kullanılamaz.
+
+---
+
+## 7. Üretilen Çıktılar
 
 - **İnteraktif 3B Web Çalışma Ortamı:** `results/genomik_dashboard.html`
-- **Yüksek Çözünürlüklü (300 DPI) Grafikler:** `results/figures/01_*.png` – `05_*.png`
+- **Yüksek Çözünürlüklü (300 DPI) Grafikler:** `results/figures/01_*.png` – `06_*.png`
 - **Yapısal Veri Tabloları:** `results/tables/*.csv` ve tam JSON çıktısı `results/analysis_bundle.json`
 - **Akademik LaTeX / PDF Raporu:** `results/bilimsel_rapor.tex` ve `results/bilimsel_rapor.pdf`
