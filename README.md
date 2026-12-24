@@ -68,6 +68,12 @@ Bu platform, **NCBI RefSeq GenBank** kayıtlarını ve/veya **iki farklı bireye
 ### 5. Kodon Kullanım Eğilimi (RSCU) ve GTX 1650 PEFT LoRA İnce Ayar Dinamikleri
 ![Kodon RSCU ve LoRA Eğitimi](results/figures/05_kodon_rscu_ve_lora_egitim.png)
 
+### 6. Metot Doğrulama: Sızıntı Düzeltmesi ve Varyant Skoru Ayrım Gücü
+Rastgele kat bölmesi ile gen dışarıda-bırakmalı çapraz doğrulama yan yana; her varyant skorunun
+patojenik-eşanlamlı ayrım gücü (ROC-AUC) ve bu koşunun bilinen sınırları.
+
+![Metot Doğrulama](results/figures/06_metot_dogrulama.png)
+
 ---
 
 ## Mimari & Otomatik Ortam Köprüsü

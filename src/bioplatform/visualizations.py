@@ -356,15 +356,21 @@ def plot_dnabert2_manifold(bundle: Dict[str, Any], out_path: Path) -> None:
     x = np.arange(len(metrics_labels))
     bars_data: List[Tuple[str, List[Optional[float]], str]] = []
     if probe.get("status") == "ok":
+        n_groups = probe.get("n_groups")
+        split_label = (
+            f"Dondurulmuş Prob ({probe.get('cv_folds', '?')}-Kat, {n_groups} gen dışarıda-bırakmalı)"
+            if n_groups
+            else "Dondurulmuş Prob (gen-gruplu CV)"
+        )
         bars_data.append((
-            "Dondurulmuş Prob (5-Kat CV)",
+            split_label,
             [probe["accuracy"], probe["macro_f1"], max(0.0, probe["mcc"]), probe["roc_auc"]],
             CYAN,
         ))
     if lora.get("status") == "ok" and lora.get("test_metrics"):
         tm = lora["test_metrics"]
         bars_data.append((
-            f"PEFT LoRA Test (r={lora['lora_r']}, %{lora['trainable_pct']})",
+            f"PEFT LoRA Test (r={lora['lora_r']}, %{lora['trainable_pct']}, gen-ayrık bölme)",
             [tm["accuracy"], tm["macro_f1"], max(0.0, tm["mcc"]), tm["roc_auc"]],
             VOLT,
         ))
@@ -571,12 +577,17 @@ def plot_clinical_variants_and_ism(bundle: Dict[str, Any], out_path: Path) -> No
             _style_ax(
                 ax_mlm,
                 f"D. Çekirdek Pencere (CDS {ism['mlm_core_positions'][0]}–{ism['mlm_core_positions'][-1]}): "
-                f"DNABERT-2 MLM ΔPLL Haritası | NonSyn Ort L2={st.get('nonsynonymous_mean_l2', 0.0):.4f} vs "
+                f"DNABERT-2 MLM ΔPLL/bp Haritası (tam pencere, nükleotit başına) | "
+                f"NonSyn Ort L2={st.get('nonsynonymous_mean_l2', 0.0):.4f} vs "
                 f"Syn={st.get('synonymous_mean_l2', 0.0):.4f} ({p_txt})"
             )
             ax_mlm.grid(False)
             mlm_mat = np.array(ism["mlm_delta_pll_matrix"], dtype=float)
-            vmax = max(abs(float(np.min(mlm_mat))), abs(float(np.max(mlm_mat))), 0.5)
+            # Per-bp deltas are ~1e-3, so a fixed floor of 0.5 would flatten the map
+            # and "%+.1f" would print every cell as +0.0. Scale both to the data.
+            data_max = max(abs(float(np.min(mlm_mat))), abs(float(np.max(mlm_mat))))
+            vmax = data_max if data_max > 0 else 1.0
+            cell_fmt = "{:+.1f}" if data_max >= 1.0 else ("{:+.3f}" if data_max >= 0.01 else "{:+.1e}")
             im_mlm = ax_mlm.imshow(mlm_mat, cmap="RdBu", vmin=-vmax, vmax=vmax, aspect="auto", interpolation="nearest")
 
             for c_i, (p, rb) in enumerate(zip(ism["mlm_core_positions"], ism["mlm_core_ref_bases"])):
@@ -587,7 +598,7 @@ def plot_clinical_variants_and_ism(bundle: Dict[str, Any], out_path: Path) -> No
                     else:
                         val = mlm_mat[r_i, c_i]
                         txt_c = TEXT if abs(val) > vmax * 0.45 else "#0F172A"
-                        ax_mlm.text(c_i, r_i, f"{val:+.1f}", ha="center", va="center", color=txt_c, fontsize=6.9, fontweight="bold")
+                        ax_mlm.text(c_i, r_i, cell_fmt.format(val), ha="center", va="center", color=txt_c, fontsize=6.1, fontweight="bold")
 
             # Highlight exact HbS (CDS 20, T) and HbC (CDS 19, A) cells for HBB
             if is_hbb_ism:
@@ -969,8 +980,144 @@ def plot_codon_rscu_and_lora(bundle: Dict[str, Any], out_path: Path) -> None:
     plt.close(fig)
 
 
+def plot_method_validation(bundle: Dict[str, Any], out_path: Path) -> None:
+    """Figure 06 — what the methodology fix cost, and what the scores are really worth.
+
+    Panel A puts the optimistic random-fold probe next to the gene-held-out one, so
+    the inflation that overlapping windows buy is visible rather than argued.
+    Panel B ranks every variant score by how well it separates pathogenic from
+    silent mutations. Panel C states the limits the panel size imposes.
+    """
+    _setup_rc()
+    fig = plt.figure(figsize=(18, 7.6))
+    gs = fig.add_gridspec(1, 3, width_ratios=[1.05, 1.25, 0.9], wspace=0.28,
+                          left=0.055, right=0.985, top=0.80, bottom=0.11)
+    fig.suptitle(
+        "FIGÜR 6 — Metot Doğrulama: Sızıntı Düzeltmesi ve Varyant Skoru Ayrım Gücü",
+        color=TEXT, fontsize=16.5, fontweight="bold", x=0.055, ha="left", y=0.955,
+    )
+    fig.text(
+        0.055, 0.885,
+        "Çakışan pencereler rastgele bölündüğünde aynı transkriptin komşu parçaları hem eğitimde hem testte yer alır; "
+        "soldaki fark bunun şişirdiği kadarıdır.",
+        color=MUTED, fontsize=10.2, ha="left",
+    )
+
+    manifold = bundle.get("manifold") or {}
+    probe = manifold.get("linear_probe_cds_vs_utr") or {}
+    leaky = probe.get("leaky_random_cv") or {}
+
+    # ---- Panel A: leaky random CV vs gene-held-out CV --------------------------------
+    ax_a = fig.add_subplot(gs[0, 0])
+    metric_keys = ("accuracy", "macro_f1", "mcc", "roc_auc")
+    metric_labels = ["Accuracy", "Macro-F1", "MCC", "ROC-AUC"]
+    if probe.get("status") == "ok" and leaky.get("status") == "ok":
+        _style_ax(ax_a, "A. Rastgele Kat vs Gen Dışarıda-Bırakmalı CV",
+                  ylabel="Metrik değeri (MCC için negatifler 0'a kırpıldı)")
+        x = np.arange(len(metric_labels))
+        w = 0.38
+        leaky_vals = [max(0.0, float(leaky[k])) for k in metric_keys]
+        honest_vals = [max(0.0, float(probe[k])) for k in metric_keys]
+        ax_a.bar(x - w / 2, leaky_vals, w, color=CORAL, edgecolor=BORDER,
+                 label=f"Rastgele {leaky.get('cv_formatted', leaky.get('cv_folds', 5))}-kat (sızıntılı)", zorder=3)
+        ax_a.bar(x + w / 2, honest_vals, w, color=CYAN, edgecolor=BORDER,
+                 label=f"{probe.get('n_groups', '?')} gen, gen dışarıda-bırakmalı", zorder=3)
+        for xi, (lv, hv) in enumerate(zip(leaky_vals, honest_vals)):
+            ax_a.text(xi - w / 2, lv + 0.02, f"{lv:.3f}", ha="center", color=CORAL, fontsize=8.4, fontweight="bold")
+            ax_a.text(xi + w / 2, hv + 0.02, f"{hv:.3f}", ha="center", color=CYAN, fontsize=8.4, fontweight="bold")
+            drop = lv - hv
+            if abs(drop) > 0.005:
+                ax_a.annotate(
+                    f"{-drop:+.3f}", xy=(xi, max(lv, hv) + 0.085), ha="center",
+                    color=AMBER, fontsize=8.6, fontweight="bold",
+                )
+        ax_a.set_xticks(x)
+        ax_a.set_xticklabels(metric_labels, color=MUTED)
+        ax_a.set_ylim(0, 1.18)
+        leg = ax_a.legend(loc="lower left", fontsize=8.4, facecolor=CARD, edgecolor=BORDER, framealpha=0.95)
+        for txt in leg.get_texts():
+            txt.set_color(TEXT)
+    else:
+        _draw_empty_panel(ax_a, "A. Rastgele Kat vs Gen Dışarıda-Bırakmalı CV",
+                          "Prob karşılaştırması bu koşuda üretilmedi.")
+
+    # ---- Panel B: which variant score actually separates pathogenic from silent ------
+    ax_b = fig.add_subplot(gs[0, 1])
+    disc = bundle.get("variant_discrimination") or {}
+    ranked = disc.get("metrics_ranked") or []
+    if disc.get("status") == "ok" and ranked:
+        n_pos = disc["metrics"][ranked[0]]["n_positive"]
+        n_neg = disc["metrics"][ranked[0]]["n_negative"]
+        _style_ax(
+            ax_b,
+            "B. Varyant Skorlarının Ayrım Gücü",
+            xlabel=f"ROC-AUC  —  ISM n={disc.get('n_records', 0)}: "
+                   f"{n_pos} patojenik vs {n_neg} eşanlamlı  (0.5 = şanstan ayırt edilemez)",
+        )
+        names = list(reversed(ranked))
+        aucs = [float(disc["metrics"][n]["roc_auc"]) for n in names]
+        colors = [EMERALD if a >= 0.6 else (AMBER if a >= 0.5 else CORAL) for a in aucs]
+        y = np.arange(len(names))
+        ax_b.barh(y, aucs, color=colors, edgecolor=BORDER, height=0.62, zorder=3)
+        ax_b.axvline(0.5, color=MUTED, linestyle="--", linewidth=1.3, zorder=4)
+        for yi, name in enumerate(names):
+            m = disc["metrics"][name]
+            pv = m.get("mann_whitney_p")
+            p_txt = "p=n/a" if pv is None else (f"p={pv:.1e}" if pv < 1e-3 else f"p={pv:.3f}")
+            ax_b.text(aucs[yi] + 0.012, yi, f"{aucs[yi]:.3f}  ({p_txt})",
+                      va="center", color=TEXT, fontsize=8.6, fontweight="bold")
+        ax_b.set_yticks(y)
+        ax_b.set_yticklabels(names, color=TEXT, fontsize=9.0)
+        ax_b.set_xlim(0.0, max(0.85, max(aucs) + 0.22))
+        ax_b.set_ylim(-0.6, len(names) - 0.4)
+    else:
+        _draw_empty_panel(ax_b, "B. Varyant Skorlarının Ayrım Gücü",
+                          "Ayrım analizi için her iki sınıftan yeterli varyant yok.")
+
+    # ---- Panel C: the limits this panel imposes, stated rather than buried -----------
+    ax_c = fig.add_subplot(gs[0, 2])
+    _style_ax(ax_c, "C. Bu Koşunun Bilinen Sınırları")
+    ax_c.set_xticks([])
+    ax_c.set_yticks([])
+    ax_c.grid(False)
+
+    lora = bundle.get("lora_benchmark") or {}
+    notes: List[str] = []
+    if probe.get("n_groups"):
+        notes.append(f"Panel {probe['n_groups']} genden oluşur; gen dışarıda-bırakmalı CV'nin\ngücü bu sayı ile sınırlıdır.")
+    if probe.get("skipped_folds"):
+        notes.append(f"{probe['skipped_folds']} kat tek sınıf içerdiği için atlandı.")
+    if lora.get("test_genes"):
+        notes.append(
+            "LoRA bölmesi gen-ayrıktır:\n"
+            f"test = {', '.join(lora['test_genes'])}\n"
+            f"doğrulama = {', '.join(lora.get('val_genes', []))}"
+        )
+    clin = (disc.get("clinical") or {})
+    if clin.get("status") and clin["status"] != "ok":
+        notes.append(
+            f"Klinik panel ayrım istatistiği hesaplanamadı\n({clin['status']}): sessiz kontrol sayısı < 3."
+        )
+    if disc.get("status") == "ok" and ranked:
+        best = disc["metrics"][ranked[0]]
+        notes.append(
+            f"En iyi skor ({ranked[0]}) AUC={float(best['roc_auc']):.3f};\n"
+            "klinik karar için yeterli değildir, sıfır-atış\nbir temel çizgidir."
+        )
+    if not notes:
+        notes = ["Bu koşu için kayıtlı sınırlama bulunamadı."]
+
+    ax_c.text(
+        0.035, 0.955, "\n\n".join(f"• {n}" for n in notes),
+        transform=ax_c.transAxes, color=TEXT, fontsize=9.1, va="top", ha="left", linespacing=1.45,
+    )
+
+    fig.savefig(out_path, dpi=300, facecolor=BG)
+    plt.close(fig)
+
+
 def generate_all_figures(bundle: Dict[str, Any], figures_dir: Path) -> List[Path]:
-    """Generate all 5 high-DPI publication figures."""
+    """Generate all 6 high-DPI publication figures."""
     figures_dir.mkdir(parents=True, exist_ok=True)
     outputs = [
         figures_dir / "01_gen_mimarisi_ve_biyofizik.png",
@@ -978,10 +1125,12 @@ def generate_all_figures(bundle: Dict[str, Any], figures_dir: Path) -> List[Path
         figures_dir / "03_klinik_varyant_ve_ism_haritasi.png",
         figures_dir / "04_ikili_hizalama_ve_3d_sarmal.png",
         figures_dir / "05_kodon_rscu_ve_lora_egitim.png",
+        figures_dir / "06_metot_dogrulama.png",
     ]
     plot_gene_architecture_and_biophysics(bundle, outputs[0])
     plot_dnabert2_manifold(bundle, outputs[1])
     plot_clinical_variants_and_ism(bundle, outputs[2])
     plot_alignment_and_3d_helix(bundle, outputs[3])
     plot_codon_rscu_and_lora(bundle, outputs[4])
+    plot_method_validation(bundle, outputs[5])
     return outputs

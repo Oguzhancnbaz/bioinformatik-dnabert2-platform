@@ -698,6 +698,7 @@ def generate_latex_and_pdf_report(
         ("03_klinik_varyant_ve_ism_haritasi.png", f"Klinik Varyant Sıfır-Atış MLM $\\Delta$PLL Skorlaması{ism_cap_part}"),
         ("04_ikili_hizalama_ve_3d_sarmal.png", "3B Çift Sarmal Varyant Haritası ve Evrimsel Paralog / İki Birey Hizalama Karşılaştırması"),
         ("05_kodon_rscu_ve_lora_egitim.png", "Kodon Kullanım Eğilimi (RSCU) ve PEFT LoRA İnce Ayar Dinamikleri"),
+        ("06_metot_dogrulama.png", "Metot Doğrulama: Rastgele Kat vs Gen Dışarıda-Bırakmalı Çapraz Doğrulama, Varyant Skorlarının Ayrım Gücü ve Koşunun Bilinen Sınırları"),
     ]
 
     fig_blocks = []
