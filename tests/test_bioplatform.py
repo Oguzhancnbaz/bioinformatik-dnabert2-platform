@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import importlib.util
 import json
+import random
 import re
 import shutil
 import subprocess
@@ -52,6 +53,7 @@ from bioplatform.report_generator import (
 from bioplatform.web_dashboard import generate_interactive_dashboard
 
 HAS_MATPLOTLIB = bool(importlib.util.find_spec("matplotlib"))
+HAS_PILLOW = bool(importlib.util.find_spec("PIL"))
 HAS_PEFT = bool(importlib.util.find_spec("torch")) and bool(importlib.util.find_spec("peft"))
 
 
@@ -897,7 +899,7 @@ class TestProjectManifests(unittest.TestCase):
 
     def test_render_requirements_pin_every_import(self) -> None:
         req = (PROJECT_ROOT / "requirements.txt").read_text(encoding="utf-8")
-        for pkg in ("numpy", "matplotlib", "biopython", "requests", "pandas", "rich"):
+        for pkg in ("numpy", "matplotlib", "biopython", "requests", "pandas", "rich", "pillow"):
             self.assertRegex(req, rf"(?mi)^{pkg}==\S+")
         self.assertNotRegex(req, r"(?mi)^(torch|peft|transformers)")
 
@@ -1045,6 +1047,71 @@ class TestDashboardMethodValidationTab(unittest.TestCase):
             html_path = generate_interactive_dashboard(bundle, Path(tmp) / "dash.html")
             _check_html_js_syntax(html_path)
             self.assertIn('id="tab-method"', html_path.read_text(encoding="utf-8"))
+
+
+class TestPdfFigureDownsampling(unittest.TestCase):
+    """300-DPI PNGs are ~780 DPI once placed in the PDF; embedding them whole
+    pushed the report past the size GitHub will preview inline."""
+
+    @staticmethod
+    def _wide_png(path: Path, width: int = 5400, height: int = 2280) -> Path:
+        from PIL import Image  # noqa: PLC0415 - optional, render environment only
+
+        rng = random.Random(7)
+        img = Image.new("RGBA", (width, height))
+        # noise defeats PNG filtering, so the source is genuinely large
+        img.putdata([(rng.randrange(256), rng.randrange(256), rng.randrange(256), 255)
+                     for _ in range(width * height)])
+        img.save(path)
+        return path
+
+    @unittest.skipUnless(HAS_PILLOW, "Pillow only present in the render environment")
+    def test_copy_is_bounded_in_width_and_smaller_on_disk(self) -> None:
+        from PIL import Image
+
+        from bioplatform.report_generator import prepare_pdf_figure
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = self._wide_png(Path(tmp) / "06_metot_dogrulama.png")
+            dst = Path(tmp) / "out" / "06_metot_dogrulama.png"
+            result = prepare_pdf_figure(src, dst, max_width_px=2000)
+
+            self.assertEqual(result, dst)
+            self.assertTrue(dst.exists())
+            with Image.open(dst) as out:
+                self.assertEqual(out.width, 2000)
+                self.assertEqual(out.height, round(2280 * 2000 / 5400))
+            self.assertLess(dst.stat().st_size, src.stat().st_size)
+
+    @unittest.skipUnless(HAS_PILLOW, "Pillow only present in the render environment")
+    def test_narrow_figure_is_left_alone(self) -> None:
+        from bioplatform.report_generator import prepare_pdf_figure
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = self._wide_png(Path(tmp) / "small.png", width=900, height=400)
+            dst = Path(tmp) / "out" / "small.png"
+            self.assertEqual(prepare_pdf_figure(src, dst, max_width_px=2000), src)
+            self.assertFalse(dst.exists())
+
+    def test_falls_back_to_the_original_without_pillow(self) -> None:
+        """The compute environment has no Pillow; the report must still build."""
+        from bioplatform import report_generator
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "fig.png"
+            src.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+            dst = Path(tmp) / "out" / "fig.png"
+            with mock.patch.dict(sys.modules, {"PIL": None, "PIL.Image": None}):
+                self.assertEqual(
+                    report_generator.prepare_pdf_figure(src, dst, max_width_px=10), src
+                )
+
+    def test_missing_source_is_returned_unchanged(self) -> None:
+        from bioplatform.report_generator import prepare_pdf_figure
+
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "nope.png"
+            self.assertEqual(prepare_pdf_figure(missing, Path(tmp) / "o.png"), missing)
 
 
 class TestReportMethodSections(unittest.TestCase):
