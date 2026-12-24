@@ -52,6 +52,19 @@ from bioplatform.report_generator import (
 from bioplatform.web_dashboard import generate_interactive_dashboard
 
 HAS_MATPLOTLIB = bool(importlib.util.find_spec("matplotlib"))
+HAS_PEFT = bool(importlib.util.find_spec("torch")) and bool(importlib.util.find_spec("peft"))
+
+
+def _fake_gene(symbol: str, cds: tuple) -> Dict[str, Any]:
+    """Minimal gene dict with the fields the LoRA dataset builder reads."""
+    cds_start, cds_end = cds
+    total = cds_end + 200
+    seq = ("ATGCGT" * ((total // 6) + 1))[:total]
+    return {
+        "symbol": symbol,
+        "sequence": seq,
+        "regions": {"cds": {"start": cds_start, "end": cds_end}},
+    }
 
 
 def _find_node_exe() -> Optional[Path]:
@@ -707,6 +720,32 @@ class TestGroupedProbeContract(unittest.TestCase):
 
         res = summarise_probe_split(["TP53"] * 6 + ["HBB"] * 6, [1, 1, 1, 0, 0, 0] * 2, n_splits=5, seed=42)
         self.assertEqual(res["status"], "insufficient_groups")
+
+
+class TestLoraSplitHygiene(unittest.TestCase):
+    """LoRA windows must carry their gene so train/test can be kept disjoint."""
+
+    def test_dataset_returns_gene_groups_aligned_with_sequences(self) -> None:
+        from bioplatform.evaluation import build_cds_utr_windows
+
+        genes = [_fake_gene("TP53", cds=(60, 400)), _fake_gene("HBB", cds=(50, 330))]
+        seqs, labels, groups = build_cds_utr_windows(genes)
+        self.assertEqual(len(seqs), len(labels))
+        self.assertEqual(len(seqs), len(groups))
+        self.assertEqual(set(groups), {"TP53", "HBB"})
+        self.assertEqual(set(labels), {0, 1})
+
+    def test_six_gene_panel_splits_without_sharing_a_gene(self) -> None:
+        from bioplatform.evaluation import build_cds_utr_windows, disjoint_group_partition
+
+        genes = [_fake_gene(s, cds=(60, 400)) for s in ("A", "B", "C", "D", "E", "F")]
+        _, labels, groups = build_cds_utr_windows(genes)
+        part = disjoint_group_partition(groups, labels, seed=42)
+        self.assertIsNotNone(part)
+        gene_sets = {k: {groups[i] for i in part[k]} for k in ("train", "val", "test")}
+        self.assertEqual(gene_sets["train"] & gene_sets["test"], set())
+        self.assertEqual(gene_sets["train"] & gene_sets["val"], set())
+        self.assertEqual(gene_sets["val"] & gene_sets["test"], set())
 
 
 if __name__ == "__main__":

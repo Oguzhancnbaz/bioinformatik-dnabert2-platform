@@ -182,6 +182,53 @@ def grouped_split_indices(
     }
 
 
+def build_cds_utr_windows(
+    genes: Sequence[Dict[str, Any]],
+    window_bp: int = 128,
+    stride_bp: int = 40,
+) -> Tuple[List[str], List[int], List[str]]:
+    """Slice transcripts into CDS (1) vs UTR (0) windows, tagged by gene symbol.
+
+    The gene tag is what lets the caller keep whole transcripts on one side of
+    a split: neighbouring windows overlap by ``window_bp - stride_bp`` and are
+    near duplicates, so a random split would leak them across train and test.
+    """
+    seqs: List[str] = []
+    labels: List[int] = []
+    groups: List[str] = []
+
+    for gene in genes:
+        full = gene["sequence"]
+        symbol = gene["symbol"]
+        cds_start = gene["regions"]["cds"]["start"]
+        cds_end = gene["regions"]["cds"]["end"]
+
+        cds_sub = full[cds_start:cds_end]
+        for s in range(0, max(1, len(cds_sub) - window_bp + 1), stride_bp):
+            chunk = cds_sub[s : s + window_bp]
+            if len(chunk) >= 64:
+                seqs.append(chunk)
+                labels.append(1)
+                groups.append(symbol)
+
+        for utr_sub in (full[:cds_start], full[cds_end:]):
+            if len(utr_sub) < 48:
+                continue
+            if len(utr_sub) <= window_bp:
+                seqs.append(utr_sub)
+                labels.append(0)
+                groups.append(symbol)
+            else:
+                for s in range(0, len(utr_sub) - window_bp + 1, stride_bp):
+                    chunk = utr_sub[s : s + window_bp]
+                    if len(chunk) >= 48:
+                        seqs.append(chunk)
+                        labels.append(0)
+                        groups.append(symbol)
+
+    return seqs, labels, groups
+
+
 def summarise_probe_split(
     groups: Sequence[str],
     labels: Sequence[int],
