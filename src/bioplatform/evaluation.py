@@ -82,6 +82,29 @@ def mann_whitney_u(
     return (float(u_a), float(min(1.0, max(0.0, p))))
 
 
+def window_bp_normalise(pll_sum: float, n_bp: int) -> float:
+    """Convert a window pseudo-log-likelihood sum into a per-nucleotide density.
+
+    Reference and mutant windows of a substitution have identical length, so
+    dividing by the window's bp makes the two sums comparable even when BPE
+    splits them into a different number of tokens.
+    """
+    if n_bp <= 0:
+        return 0.0
+    return float(pll_sum) / float(n_bp)
+
+
+def variant_window_bounds(pos0: int, seq_len: int, radius: int) -> Tuple[int, int, int]:
+    """Return ``(lo, hi, center_in_window)`` for a variant's context window.
+
+    Clipped at the sequence edges; the returned window is used verbatim for
+    both the reference and the mutant, so their lengths always match.
+    """
+    lo = max(0, pos0 - radius)
+    hi = min(seq_len, pos0 + radius + 1)
+    return lo, hi, pos0 - lo
+
+
 def _index_by_group(groups: Sequence[str]) -> Dict[str, List[int]]:
     mapping: Dict[str, List[int]] = {}
     for i, g in enumerate(groups):
