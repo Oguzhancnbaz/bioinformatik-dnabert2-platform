@@ -1010,5 +1010,34 @@ class TestDashboardMethodValidationTab(unittest.TestCase):
             self.assertIn('id="tab-method"', html_path.read_text(encoding="utf-8"))
 
 
+class TestReportMethodSections(unittest.TestCase):
+    """The reports must state the split, the discrimination result and the limits."""
+
+    def test_markdown_report_carries_the_method_validation_section(self) -> None:
+        bundle = TestMethodValidationFigure._bundle()
+        bundle["lora_benchmark"] = dict(
+            bundle.get("lora_benchmark") or {}, test_genes=["TP53"], val_genes=["INS"],
+            split_strategy="group_shuffle_by_gene",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            md = generate_markdown_report(bundle, Path(tmp) / "yorum.md").read_text(encoding="utf-8")
+            self.assertIn("Metot Doğrulama", md)
+            self.assertIn("0.992", md)          # the leaky number, named as such
+            self.assertIn("cos_dist", md)        # the best discriminating score
+            self.assertIn("stratified_group_kfold", md)
+            self.assertIn("Sınırlar", md)
+
+    def test_latex_report_carries_the_same_section(self) -> None:
+        bundle = TestMethodValidationFigure._bundle()
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            res = generate_latex_and_pdf_report(bundle, tdir, tdir / "rapor.tex", compile_pdf=False)
+            tex = Path(res["tex_path"]).read_text(encoding="utf-8")
+            self.assertIn("Metot", tex)
+            self.assertIn("0.992", tex)
+            self.assertIn("cos\\_dist", tex)
+            self.assertNotIn("→", tex)
+
+
 if __name__ == "__main__":
     unittest.main()
