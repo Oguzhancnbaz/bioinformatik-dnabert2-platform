@@ -980,5 +980,35 @@ class TestMethodValidationFigure(unittest.TestCase):
             self.assertTrue(out.exists())
 
 
+class TestDashboardMethodValidationTab(unittest.TestCase):
+    """The dashboard must carry the method-validation story, not just the headline."""
+
+    def test_tab_renders_with_leaky_comparison_and_discrimination(self) -> None:
+        bundle = TestMethodValidationFigure._bundle()
+        with tempfile.TemporaryDirectory() as tmp:
+            html_path = generate_interactive_dashboard(bundle, Path(tmp) / "dash.html")
+            _check_html_js_syntax(html_path)
+            html = html_path.read_text(encoding="utf-8")
+
+            self.assertIn('data-tab="tab-method"', html)
+            self.assertIn('id="tab-method"', html)
+            self.assertIn("Metot Doğrulama", html)
+            # the leaky number and the honest one must both be visible
+            self.assertIn("0.992", html)
+            self.assertIn("0.81", html)
+            # and the best discriminating score must be named
+            self.assertIn("cos_dist", html)
+            self.assertIn("stratified_group_kfold", html)
+
+    def test_tab_degrades_when_the_bundle_has_neither_block(self) -> None:
+        bundle = _build_edge_case_bundle(with_optional_rich_fields=False)
+        bundle.pop("variant_discrimination", None)
+        bundle["manifold"].pop("linear_probe_cds_vs_utr", None)
+        with tempfile.TemporaryDirectory() as tmp:
+            html_path = generate_interactive_dashboard(bundle, Path(tmp) / "dash.html")
+            _check_html_js_syntax(html_path)
+            self.assertIn('id="tab-method"', html_path.read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()
