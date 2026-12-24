@@ -498,7 +498,7 @@
         </div>
         <div id="methodDiscEmpty" class="empty-state" style="display:none;">Ayrım analizi için her iki sınıftan yeterli varyant yok.</div>
         <table id="methodDiscTable">
-          <thead><tr><th>Metrik</th><th>Yön</th><th>ROC-AUC</th><th>Mann-Whitney p</th></tr></thead>
+          <thead><tr><th>Metrik</th><th>Yön</th><th>ROC-AUC</th><th>n</th><th>Mann-Whitney p</th></tr></thead>
           <tbody id="methodDiscBody"></tbody>
         </table>
         <div class="tooltip-bar" id="methodDiscNote" style="margin-top:10px;"></div>
@@ -644,16 +644,22 @@ document.querySelectorAll(".tab-btn").forEach(btn => {
       const dir = m.direction === "higher_is_pathogenic" ? "yüksek = patojenik" : "düşük = patojenik";
       const pv = m.mann_whitney_p;
       const pTxt = (pv === null || pv === undefined) ? "n/a" : (pv < 0.001 ? pv.toExponential(1) : Number(pv).toFixed(3));
+      const nTxt = (m.n_positive === null || m.n_positive === undefined || m.n_negative === null || m.n_negative === undefined)
+        ? "n/a"
+        : `${m.n_positive + m.n_negative} <span style="color:var(--muted);">(${m.n_positive}/${m.n_negative})</span>`;
       return `<tr>
         <td><code>${name}</code></td>
         <td style="color:var(--muted);">${dir}</td>
         <td style="color:${col};font-weight:700;">${auc.toFixed(3)}</td>
+        <td>${nTxt}</td>
         <td style="color:${pv !== null && pv !== undefined && pv < 0.05 ? "var(--emerald)" : "var(--muted)"};">${pTxt}</td>
       </tr>`;
     }).join("");
     const best = disc.metrics[ranked[0]];
     discNote.textContent =
-      `Kaynak: ISM taraması, n=${disc.n_records} (${best.n_positive} patojenik vs ${best.n_negative} eşanlamlı). ` +
+      `Kaynak: ISM taraması (${disc.n_records} varyant üretildi). Her skor yalnızca tanımlı olduğu ` +
+      `varyantlar üzerinde ölçülür — ΔPLL ailesi MLM çekirdek penceresiyle sınırlıdır — bu yüzden ` +
+      `n sütunu satırdan satıra değişir (patojenik/eşanlamlı). ` +
       `En iyi skor: ${ranked[0]} (ROC-AUC=${Number(best.roc_auc).toFixed(3)}).`;
   } else {
     document.getElementById("methodDiscTable").style.display = "none";

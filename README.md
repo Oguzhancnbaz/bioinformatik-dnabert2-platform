@@ -9,7 +9,7 @@
 [![DNABERT-2](https://img.shields.io/badge/Model-DNABERT--2--117M-00E5FF)](#öne-çıkan-bilimsel-bulgular)
 [![PEFT LoRA](https://img.shields.io/badge/Fine--Tuning-PEFT%20LoRA%20(%250.389)-A78BFA)](#öne-çıkan-bilimsel-bulgular)
 [![BioPython](https://img.shields.io/badge/Genomics-BioPython%20RefSeq-34D399)](#proje-ne-yapar)
-[![Tests](https://img.shields.io/badge/Tests-50%2F50%20Passing%20(0%20Warnings)-D2FF00)](#testler--doğrulama)
+[![Tests](https://img.shields.io/badge/Tests-51%2F51%20Passing%20(0%20Warnings)-D2FF00)](#testler--doğrulama)
 [![Split](https://img.shields.io/badge/Validation-Gene--Held--Out%20CV-F59E0B)](#bilimsel--metodolojik-not)
 
 *An end-to-end computational genomics platform uniting NCBI RefSeq GenBank biophysics & pairwise variant alignment with GPU-accelerated DNABERT-2 (117M) zero-shot MLM scoring, In-Silico Saturation Mutagenesis, PEFT LoRA fine-tuning, a zero-dependency interactive 3D DNA workbench, and automated LaTeX/PDF scientific reporting.*
@@ -192,7 +192,7 @@ python run_pipeline.py --render-only --bundle results/analysis_bundle.json
 Test paketi hem Python 3.14 (`.venv`, `-W error` sıfır uyarı zorunlu) hem de Python 3.8 (Conda `dna`) üzerinde çalışır:
 
 ```powershell
-# Python 3.14 (.venv — 50/50 test, sıfır uyarı + Matplotlib + Node JS sözdizimi kontrolü)
+# Python 3.14 (.venv — 51/51 test, sıfır uyarı + Matplotlib + Node JS sözdizimi kontrolü)
 .\.venv\Scripts\python.exe -W error -m unittest discover -s tests -v
 
 # Conda dna (Python 3.8 uyumluluk + biyofizik/hizalama/şema testleri; 4 Matplotlib testi atlanır)
@@ -231,7 +231,7 @@ bioinformatik/
 │   ├── figures/01..05_*.png       # 5 adet 300-DPI bilimsel grafik
 │   ├── tables/*.csv               # 7 yapısal CSV tablosu
 │   └── lora_adapter/              # Eğitilmiş PEFT LoRA adaptör ağırlıkları
-├── tests/test_bioplatform.py      # 50 kapsamlı birim, şema, CLI, gizlilik ve JS sözdizimi testi
+├── tests/test_bioplatform.py      # 51 kapsamlı birim, şema, CLI, gizlilik ve JS sözdizimi testi
 ├── legacy/                        # İlk prototip betikler (Main.py, karsilastirma.py, dnabert2_analiz.py)
 └── yorum.md                       # Otomatik üretilen ayrıntılı bilimsel yorum raporu
 ```
