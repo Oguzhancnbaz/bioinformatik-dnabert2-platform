@@ -891,5 +891,36 @@ class TestPathPrivacy(unittest.TestCase):
             self.assertEqual(hits[:3], [], f"{path.name} hardcodes a user path: {hits[:3]}")
 
 
+class TestProjectManifests(unittest.TestCase):
+    """A reader must be able to install the two environments and know the licence."""
+
+    def test_render_requirements_pin_every_import(self) -> None:
+        req = (PROJECT_ROOT / "requirements.txt").read_text(encoding="utf-8")
+        for pkg in ("numpy", "matplotlib", "biopython", "requests", "pandas", "rich"):
+            self.assertRegex(req, rf"(?mi)^{pkg}==\S+")
+        self.assertNotRegex(req, r"(?mi)^(torch|peft|transformers)")
+
+    def test_gpu_requirements_pin_the_compute_stack(self) -> None:
+        req = (PROJECT_ROOT / "requirements-gpu.txt").read_text(encoding="utf-8")
+        for pkg in ("torch", "transformers", "peft", "accelerate", "scikit-learn", "scipy", "einops"):
+            self.assertRegex(req, rf"(?mi)^{pkg}==\S+")
+
+    def test_conda_environment_file_names_the_dna_env_and_python_38(self) -> None:
+        env = (PROJECT_ROOT / "environment-dna.yml").read_text(encoding="utf-8")
+        self.assertRegex(env, r"(?m)^name:\s*dna\s*$")
+        self.assertIn("python=3.8", env)
+
+    def test_licence_is_present_and_names_the_author(self) -> None:
+        lic = (PROJECT_ROOT / "LICENSE").read_text(encoding="utf-8")
+        self.assertIn("MIT License", lic)
+        self.assertIn("2026", lic)
+        self.assertIn("Oğuzhan Canbaz", lic)
+
+    def test_readme_documents_both_environments(self) -> None:
+        readme = (PROJECT_ROOT / "README.md").read_text(encoding="utf-8")
+        for token in ("requirements.txt", "requirements-gpu.txt", "environment-dna.yml", "LICENSE"):
+            self.assertIn(token, readme)
+
+
 if __name__ == "__main__":
     unittest.main()
