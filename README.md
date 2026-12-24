@@ -31,7 +31,7 @@ Bu platform, **NCBI RefSeq GenBank** kayıtlarını ve/veya **iki farklı bireye
 2. **DNABERT-2 Derin Temsil Uzayı (CUDA):** Özel tokenlar (`[CLS]`, `[SEP]`, `[PAD]`) maskelenerek çıkarılan 768-boyutlu Mean & Max-Pool embedding'ler üzerinde PCA (PC1/PC2/PC3), hiyerarşik paralog kümeleme, havuzlama karşılaştırması ve dondurulmuş lineer problar (`CDS vs UTR` ve çok-sınıflı `Gen Ailesi`) uygular.
 3. **Klinik Varyant Sıfır-Atış Skorlaması & In-Silico Mutagenez (ISM):** Orak hücre anemisi (`HbS E7V`), `HbC`, `HbE`, beta-talasemi (`Q40*`) ve kanser sıcak noktaları (`TP53 R175H/R248W/R273H/R213*`) gibi 10 klinik/kontrol varyantını `AutoModelForMaskedLM` + BPE `offset_mapping` ile sıfır-atış $\Delta\text{PLL}$, $\Delta\text{PLL}/\text{bp}$, BPE sınır kayması ve ±48 bp uzamsal sapma açısından skorlar; ayrıca `HBB` N-terminalinde (Kodon 1–15) **135 tek-bazlık doygunluk mutagenezi** taraması yapar.
 4. **GTX 1650 (4 GB VRAM) Üzerinde PEFT LoRA İnce Ayarı:** DNABERT-2'nin gerçek MosaicBERT projeksiyonlarına (`Wqkv`, `dense`) `r=8` LoRA adaptörü ekleyerek toplam ağırlıkların yalnızca **%0.389**'unu eğitir; adaptörleri Windows Unicode-güvenli biçimde `results/lora_adapter/` altına kaydeder ve harici `DNABERT_2/sample_data` veri setinde de kıyaslama yürütür.
-5. **Çiftli Hizalama, İki Birey Karşılaştırması & Çoklu Yayın Çıktısı:** `PairwiseAligner` ile SNP, InDel, Ti/Tv, Jukes-Cantor evrimsel mesafesi, çerçeve kayması (`frameshift`), kodon/amino asit etkisi ve SNP bazlı DNABERT-2 MLM skorlaması üretir; tüm sonuçları **5 adet 300-DPI grafik**, **sıfır-bağımlılıklı 3B HTML dashboard**, **7 CSV tablosu**, **`yorum.md`** ve **MiKTeX PDF** olarak otomatik teslim eder.
+5. **Çiftli Hizalama, İki Birey Karşılaştırması & Çoklu Yayın Çıktısı:** `PairwiseAligner` ile SNP, InDel, Ti/Tv, Jukes-Cantor evrimsel mesafesi, çerçeve kayması (`frameshift`), kodon/amino asit etkisi ve SNP bazlı DNABERT-2 MLM skorlaması üretir; tüm sonuçları **6 adet 300-DPI grafik**, **sıfır-bağımlılıklı 3B HTML dashboard**, **8 CSV tablosu**, **`yorum.md`** ve **MiKTeX PDF** olarak otomatik teslim eder.
 
 ---
 
@@ -88,9 +88,9 @@ flowchart LR
     subgraph GPU["Aşama 1 & 2 — Conda dna (Py 3.8 • GTX 1650 CUDA)"]
         S1["BioPython Biyofizik<br/>5'UTR/CDS/3'UTR • RSCU • PairwiseAligner"] --> S2["DNABERT-2-117M<br/>Embedding • MLM ΔPLL • ISM • PEFT LoRA"]
     end
-    S2 --> JSON["results/analysis_bundle.json<br/>+ 7 CSV Tablosu + LoRA Adaptörleri"]
+    S2 --> JSON["results/analysis_bundle.json<br/>+ 8 CSV Tablosu + LoRA Adaptörleri"]
     subgraph REN["Aşama 3 — Python 3.14 + MiKTeX"]
-        JSON --> R1["5 × 300-DPI PNG Grafik"]
+        JSON --> R1["6 × 300-DPI PNG Grafik"]
         JSON --> R2["İnteraktif 3B HTML Dashboard"]
         JSON --> R3["yorum.md + LaTeX / PDF Raporu"]
     end
@@ -210,14 +210,15 @@ bioinformatik/
 ├── configs/
 │   └── study_config.json          # 6 gen paneli, 10 klinik varyant, ISM, DNABERT-2 ve LoRA ayarları
 ├── src/bioplatform/
-│   ├── config.py                  # Dizin, konfigürasyon ve Python/MiKTeX keşfi
+│   ├── config.py                  # Dizin, konfigürasyon, Python/MiKTeX keşfi ve yol gizliliği
+│   ├── evaluation.py              # Saf numpy ROC-AUC, Mann-Whitney U, gen-gruplu bölmeler, varyant ayrımı
 │   ├── ncbi_fetcher.py            # NCBI RefSeq GenBank indirici, önbellek ve çevrimdışı FASTA yedeği
 │   ├── genomics.py                # Biyofizik, 5'UTR/CDS/3'UTR/ekzon, en uzun ORF, RSCU, kayan profiller
 │   ├── alignment.py               # BioPython PairwiseAligner, SNP/InDel, Ti/Tv, Jukes-Cantor, frameshift, kodon
 │   ├── dnabert_engine.py          # DNABERT-2 CUDA motoru (mean/max embedding, PCA, problar, MLM ΔPLL, ISM)
 │   ├── lora_benchmark.py          # PEFT LoRA ince ayar, Unicode-güvenli adaptör kaydı ve harici kıyaslama
 │   ├── stage_compute.py           # Aşama 1+2 GPU hesaplama giriş noktası
-│   ├── visualizations.py          # 5 × 300-DPI yayın kalitesinde Matplotlib grafik üreticisi
+│   ├── visualizations.py          # 6 × 300-DPI yayın kalitesinde Matplotlib grafik üreticisi
 │   ├── web_dashboard.py           # Sıfır-bağımlılıklı İnteraktif 3B Canvas/SVG Web Çalışma Ortamı
 │   ├── report_generator.py        # Otomatik yorum.md + MiKTeX LaTeX/PDF rapor üreticisi
 │   └── stage_render.py            # Aşama 3 görselleştirme ve raporlama giriş noktası
@@ -228,9 +229,14 @@ bioinformatik/
 │   ├── analysis_bundle.json       # Katı şemalı tam analiz çıktısı (NaN/Inf içermez)
 │   ├── genomik_dashboard.html     # Çevrimdışı 3B interaktif dashboard
 │   ├── bilimsel_rapor.{tex,pdf}   # Akademik LaTeX kaynağı ve derlenmiş PDF raporu
-│   ├── figures/01..05_*.png       # 5 adet 300-DPI bilimsel grafik
-│   ├── tables/*.csv               # 7 yapısal CSV tablosu
+│   ├── figures/01..06_*.png       # 6 adet 300-DPI bilimsel grafik
+│   ├── tables/*.csv               # 8 yapısal CSV tablosu
 │   └── lora_adapter/              # Eğitilmiş PEFT LoRA adaptör ağırlıkları
+├── requirements.txt               # Derleme ortamı (Python 3.14) bağımlılıkları
+├── requirements-gpu.txt           # Hesaplama ortamı (Conda dna) bağımlılıkları
+├── environment-dna.yml            # Conda `dna` ortam tanımı
+├── LICENSE                        # MIT
+├── docs/superpowers/              # Tasarım notu ve uygulama planı
 ├── tests/test_bioplatform.py      # 51 kapsamlı birim, şema, CLI, gizlilik ve JS sözdizimi testi
 ├── legacy/                        # İlk prototip betikler (Main.py, karsilastirma.py, dnabert2_analiz.py)
 └── yorum.md                       # Otomatik üretilen ayrıntılı bilimsel yorum raporu
